@@ -1,0 +1,1316 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ----------------------------------------------------
+// ENUMS
+// ----------------------------------------------------
+
+enum UserRole {
+  OWNER
+  MANAGER
+  WORKER
+}
+
+enum EmployeeDesignation {
+  SUPERVISOR
+  CASHIER
+  ATTENDANT
+  OPERATOR
+  ACCOUNTANT
+}
+
+enum CommonStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum TankStatus {
+  ACTIVE
+  INACTIVE
+  CALIBRATING
+}
+
+enum ShiftStatus {
+  SCHEDULED
+  STARTED
+  SUBMITTED
+  UNDER_VERIFICATION
+  APPROVED
+  CLOSED
+  REJECTED
+}
+
+enum ReadingSource {
+  MANUAL
+  HARDWARE_PULSER
+}
+
+enum PaymentMode {
+  CASH
+  UPI
+  DEBIT_CARD
+  CREDIT_CARD
+  FLEET_CARD
+  CREDIT_UDHAAR
+  OTHER
+}
+
+enum AttendanceStatus {
+  PRESENT
+  LATE
+  ABSENT
+  HALF_DAY
+  LEAVE
+  ON_LEAVE
+  WEEKLY_OFF
+}
+
+enum LeaveType {
+  CASUAL
+  SICK
+  EARNED
+  UNPAID
+  OTHER
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+enum ExpenseCategory {
+  EMPLOYEE_EXPENSE
+  OFFICE_EXPENSE
+  GENERATOR_DIESEL
+  TEA_SNACKS
+  STATIONERY
+  MAINTENANCE
+  OTHER
+}
+
+enum ExpenseStatus {
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+}
+
+enum LedgerEntryType {
+  CREDIT_SALE
+  PAYMENT_RECEIVED
+  ADJUSTMENT
+}
+
+enum VarianceStatus {
+  BALANCED
+  SURPLUS
+  SHORTAGE
+}
+
+enum PurchaseStatus {
+  DRAFT
+  SUBMITTED
+  VERIFIED
+  APPROVED
+  REJECTED
+}
+
+enum StockMovementType {
+  OPENING
+  PURCHASE_RECEIPT
+  SALES_DISPENSED
+  TESTING_RETURN
+  ADJUSTMENT_GAIN
+  ADJUSTMENT_LOSS
+  DIP_RECONCILIATION
+}
+
+enum DipReadingSource {
+  MANUAL_DIP
+  ATG_AUTOMATED
+}
+
+enum AdjustmentType {
+  GAIN
+  LOSS
+}
+
+enum AdjustmentStatus {
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+}
+
+enum DenominationType {
+  NOTE
+  COIN
+}
+
+enum CashReconciliationStatus {
+  PENDING_VERIFICATION
+  VERIFIED
+  REJECTED
+}
+
+enum DiscrepancyCategory {
+  METER_READING
+  FINANCIAL
+  STOCK
+  PURCHASE
+  OPERATIONAL
+  SECURITY
+}
+
+enum DiscrepancyType {
+  OPENING_MISMATCH
+  CLOSING_LOWER_THAN_OPENING
+  UNUSUALLY_HIGH_SALES
+  UNUSUALLY_LOW_SALES
+  EXCESSIVE_TESTING
+  PRICE_CALCULATION_MISMATCH
+  PAYMENT_COLLECTION_MISMATCH
+  CASH_VARIANCE
+  DENOMINATION_MISMATCH
+  STOCK_VARIANCE
+  PURCHASE_QUANTITY_MISMATCH
+  DUPLICATE_TRANSACTION
+  DUPLICATE_SHIFT_SUBMISSION
+  MISSING_SHIFT_CLOSING
+  UNAPPROVED_HISTORICAL_CHANGE
+}
+
+enum DiscrepancySeverity {
+  INFORMATIONAL
+  WARNING
+  CRITICAL
+}
+
+enum DiscrepancyStatus {
+  DETECTED
+  ASSIGNED
+  UNDER_REVIEW
+  RESOLVED
+  REJECTED
+}
+
+enum DailySummaryStatus {
+  PROVISIONAL
+  FINALIZED
+}
+
+// ----------------------------------------------------
+// USERS & EMPLOYEES
+// ----------------------------------------------------
+
+model User {
+  id               String               @id @default(uuid())
+  email            String?              @unique
+  phone            String               @unique
+  fullName         String
+  passwordHash     String
+  role             UserRole             @default(WORKER)
+  designation      EmployeeDesignation? @default(ATTENDANT)
+  status           CommonStatus         @default(ACTIVE)
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+
+  priceChanges         FuelPriceHistory[]         @relation("PriceChangedBy")
+  shiftAssignments     ShiftAssignment[]
+  shiftWorkerAssignments ShiftSessionWorkerAssignment[]
+  openedShifts         ShiftSession[]             @relation("ShiftOpenedBy")
+  submittedShifts      ShiftSession[]             @relation("ShiftSubmittedBy")
+  verifiedShifts       ShiftSession[]             @relation("ShiftVerifiedBy")
+  approvedShifts       ShiftSession[]             @relation("ShiftApprovedBy")
+  closedShifts         ShiftSession[]             @relation("ShiftClosedBy")
+  meterReadings        NozzleShiftReading[]       @relation("ReadingAttendant")
+  confirmedReadings    NozzleShiftReading[]       @relation("ReadingConfirmedBy")
+  readingRevisions     ReadingRevision[]          @relation("RevisionChangedBy")
+  paymentTransactions  ShiftPaymentTransaction[]  @relation("PaymentRecordedBy")
+  creditSalesRecorded  CreditSaleTransaction[]    @relation("CreditSaleRecordedBy")
+  creditPayments       CreditPayment[]            @relation("CreditPaymentRecordedBy")
+  expensesRecorded     Expense[]                  @relation("ExpenseRecordedBy")
+  expensesApproved     Expense[]                  @relation("ExpenseApprovedBy")
+  attendanceRecords    EmployeeAttendance[]       @relation("EmployeeAttendanceRel")
+  attendanceVerified   EmployeeAttendance[]       @relation("AttendanceVerifiedBy")
+  purchasesCreated     PurchaseOrder[]            @relation("PurchaseCreatedBy")
+  purchasesVerified    PurchaseOrder[]            @relation("PurchaseVerifiedBy")
+  purchasesApproved    PurchaseOrder[]            @relation("PurchaseApprovedBy")
+  purchasesRejected    PurchaseOrder[]            @relation("PurchaseRejectedBy")
+  dipReadingsEntered   TankDipReading[]           @relation("DipEnteredBy")
+  dipReadingsVerified  TankDipReading[]           @relation("DipVerifiedBy")
+  stockAdjustmentsReq  StockAdjustment[]          @relation("AdjustmentRequestedBy")
+  stockAdjustmentsApp  StockAdjustment[]          @relation("AdjustmentApprovedBy")
+  stockLedgerRecorded  StockLedger[]              @relation("StockLedgerRecordedBy")
+  auditLogs            AuditLog[]
+  handoverOutgoing     ShiftHandoverLog[]         @relation("HandoverOutgoingWorker")
+  handoverIncoming     ShiftHandoverLog[]         @relation("HandoverIncomingWorker")
+  handoverOverrides    ShiftHandoverLog[]         @relation("HandoverManagerOverride")
+  cashReconciliationsEntered ShiftCashReconciliation[] @relation("CashReconEnteredBy")
+  cashReconciliationsVerified ShiftCashReconciliation[] @relation("CashReconVerifiedBy")
+  discrepanciesAssigned       DiscrepancyRecord[]        @relation("DiscrepancyAssignedManager")
+  discrepanciesResolved       DiscrepancyRecord[]        @relation("DiscrepancyResolvedBy")
+  discrepanciesRelatedWorker  DiscrepancyRecord[]        @relation("DiscrepancyWorker")
+  discrepancyResolutionLogs   DiscrepancyResolutionLog[] @relation("DiscrepancyLogPerformedBy")
+  discrepancyNotifications    DiscrepancyNotification[]  @relation("DiscrepancyNotificationRecipient")
+  thresholdsUpdated           DiscrepancyThresholdConfig[] @relation("ThresholdsUpdatedBy")
+  attendanceOvertimeApproved  EmployeeAttendance[]       @relation("OvertimeApprovedBy")
+  attendanceCorrections       AttendanceCorrectionLog[]  @relation("AttendanceCorrectionAuthor")
+  employeeSchedules           EmployeeSchedule[]         @relation("EmployeeAssignedSchedules")
+  schedulesCreated            EmployeeSchedule[]         @relation("ScheduleAssignedBy")
+  leaveRequests               LeaveRequest[]             @relation("EmployeeLeaveRequests")
+  leavesApproved              LeaveRequest[]             @relation("LeaveApprovedBy")
+  dailySummariesFinalized     OwnerDailySummary[]        @relation("DailySummaryFinalizedBy")
+
+  @@map("users")
+}
+
+model StationProfile {
+  id           String   @id @default(uuid())
+  pumpName     String
+  companyName  String   // IOCL, HPCL, BPCL, Nayara, Shell, Private
+  dealerCode   String
+  gstin        String
+  vatTinNumber String?
+  addressLine  String
+  city         String
+  state        String
+  pincode      String
+  phone        String
+  email        String?
+  currency                String   @default("INR")
+  timezone                String   @default("Asia/Kolkata")
+  summaryGenerationTime   String   @default("23:59")
+  autoFinalizeBusinessDay Boolean  @default(true)
+  updatedAt               DateTime @updatedAt
+
+  @@map("station_profile")
+}
+
+// ----------------------------------------------------
+// FUEL CATALOG & PRICING
+// ----------------------------------------------------
+
+model FuelType {
+  id           String              @id @default(uuid())
+  code         String              @unique // MS, HSD, SPEED, CNG
+  name         String              // Motor Spirit (Petrol), High Speed Diesel
+  densityMin   Decimal             @db.Decimal(6, 2)
+  densityMax   Decimal             @db.Decimal(6, 2)
+  currentPrice Decimal             @db.Decimal(10, 2)
+  colorHex     String              @default("#2563eb")
+  status       CommonStatus        @default(ACTIVE)
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  tanks        Tank[]
+  nozzles      Nozzle[]
+  priceHistory FuelPriceHistory[]
+  creditSales  CreditSaleTransaction[]
+  purchaseItems PurchaseOrderItem[]
+  stockLedgerEntries StockLedger[]
+  stockAdjustments StockAdjustment[]
+
+  @@map("fuel_types")
+}
+
+model FuelPriceHistory {
+  id            String    @id @default(uuid())
+  fuelTypeId    String
+  oldPrice      Decimal   @db.Decimal(10, 2)
+  newPrice      Decimal   @db.Decimal(10, 2)
+  effectiveTime DateTime  @default(now())
+  updatedById   String
+  reason        String?
+  createdAt     DateTime  @default(now())
+
+  fuelType      FuelType  @relation(fields: [fuelTypeId], references: [id], onDelete: Cascade)
+  updatedBy     User      @relation("PriceChangedBy", fields: [updatedById], references: [id])
+
+  @@map("fuel_price_history")
+}
+
+// ----------------------------------------------------
+// TANKS & STORAGE
+// ----------------------------------------------------
+
+model Tank {
+  id                   String       @id @default(uuid())
+  name                 String       // e.g. "Petrol Underground Tank 1"
+  identifier           String       @unique // e.g. "T-01"
+  fuelTypeId           String
+  capacityLiters       Decimal      @db.Decimal(10, 2)
+  minimumStockLiters   Decimal      @db.Decimal(10, 2) // Alert threshold/deadstock
+  currentStockLiters   Decimal      @db.Decimal(10, 2) @default(0.00)
+  status               TankStatus   @default(ACTIVE)
+  dipCalibrationChart  Json?        // Array of { dipMm: number, volumeLiters: number }
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+
+  fuelType             FuelType     @relation(fields: [fuelTypeId], references: [id])
+  nozzles              Nozzle[]
+  purchaseItems        PurchaseOrderItem[]
+  stockLedgerEntries   StockLedger[]
+  dipReadings          TankDipReading[]
+  stockAdjustments     StockAdjustment[]
+  discrepancies        DiscrepancyRecord[]
+
+  @@map("tanks")
+}
+
+// ----------------------------------------------------
+// DISPENSERS & NOZZLES
+// ----------------------------------------------------
+
+model DispenserUnit {
+  id            String       @id @default(uuid())
+  machineNumber String       @unique // e.g. "Machine 1"
+  makeModel     String?      // e.g. "Gilbarco Veeder-Root Horizon"
+  serialNumber  String?
+  status        CommonStatus @default(ACTIVE)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  nozzles       Nozzle[]
+  shiftAssignments ShiftSessionWorkerAssignment[]
+  discrepancies DiscrepancyRecord[]
+
+  @@map("dispenser_units")
+}
+
+model Nozzle {
+  id                  String        @id @default(uuid())
+  dispenserId         String
+  nozzleNumber        String        // e.g. "Petrol Nozzle 1"
+  fuelTypeId          String
+  tankId              String
+  currentMeterReading Decimal       @db.Decimal(12, 3) @default(0.000)
+  status              CommonStatus  @default(ACTIVE)
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  dispenser           DispenserUnit @relation(fields: [dispenserId], references: [id], onDelete: Cascade)
+  fuelType            FuelType      @relation(fields: [fuelTypeId], references: [id])
+  tank                Tank          @relation(fields: [tankId], references: [id])
+  readings            NozzleShiftReading[]
+  creditSales         CreditSaleTransaction[]
+  handoverLogs        ShiftHandoverLog[]
+  discrepancies       DiscrepancyRecord[]
+
+  @@unique([dispenserId, nozzleNumber])
+  @@map("nozzles")
+}
+
+// ----------------------------------------------------
+// SHIFT CONFIGURATION & OPERATIONAL SESSIONS
+// ----------------------------------------------------
+
+model ShiftMaster {
+  id                   String            @id @default(uuid())
+  name                 String            // "Morning Shift", "Night Shift"
+  startTime            String            // "06:00"
+  endTime              String            // "14:00" or "06:00" for overnight
+  gracePeriodMinutes   Int               @default(15)
+  breakDurationMinutes Int               @default(30)
+  isOvernight          Boolean           @default(false)
+  status               CommonStatus      @default(ACTIVE)
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+
+  assignedEmployees    ShiftAssignment[]
+  sessions             ShiftSession[]
+  attendanceRecords    EmployeeAttendance[]
+  schedules            EmployeeSchedule[]
+
+  @@map("shift_masters")
+}
+
+model ShiftAssignment {
+  id         String       @id @default(uuid())
+  shiftId    String
+  employeeId String
+  createdAt  DateTime     @default(now())
+
+  shift      ShiftMaster  @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+  employee   User         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([shiftId, employeeId])
+  @@map("shift_assignments")
+}
+
+model ShiftSession {
+  id                String          @id @default(uuid())
+  shiftMasterId     String
+  shiftDate         DateTime        @db.Date
+  sessionNumber     Int             @default(1)
+  status            ShiftStatus     @default(SCHEDULED)
+  startedAt         DateTime        @default(now())
+  submittedAt       DateTime?
+  verifiedAt        DateTime?
+  approvedAt        DateTime?
+  closedAt          DateTime?
+
+  openedById        String
+  submittedById     String?
+  verifiedById      String?
+  approvedById      String?
+  closedById        String?
+
+  supervisorNotes   String?
+  rejectionReason   String?
+
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  shiftMaster       ShiftMaster     @relation(fields: [shiftMasterId], references: [id])
+  openedBy          User            @relation("ShiftOpenedBy", fields: [openedById], references: [id])
+  submittedBy       User?           @relation("ShiftSubmittedBy", fields: [submittedById], references: [id])
+  verifiedBy        User?           @relation("ShiftVerifiedBy", fields: [verifiedById], references: [id])
+  approvedBy        User?           @relation("ShiftApprovedBy", fields: [approvedById], references: [id])
+  closedBy          User?           @relation("ShiftClosedBy", fields: [closedById], references: [id])
+
+  workerAssignments ShiftSessionWorkerAssignment[]
+  readings          NozzleShiftReading[]
+  payments          ShiftPaymentTransaction[]
+  creditSales       CreditSaleTransaction[]
+  expenses          Expense[]
+  attendance        EmployeeAttendance[]
+  settlement        ShiftSettlement?
+  stockLedgerEntries StockLedger[]
+  handoverFrom       ShiftHandoverLog[]         @relation("HandoverFromSession")
+  handoverTo         ShiftHandoverLog[]         @relation("HandoverToSession")
+  cashReconciliation ShiftCashReconciliation?
+  discrepancies      DiscrepancyRecord[]
+
+  @@index([shiftDate])
+  @@index([status])
+  @@map("shift_sessions")
+}
+
+model ShiftSessionWorkerAssignment {
+  id             String         @id @default(uuid())
+  shiftSessionId String
+  attendantId    String
+  dispenserId    String
+  nozzleIds      String[]       @default([])
+
+  shiftSession   ShiftSession   @relation(fields: [shiftSessionId], references: [id], onDelete: Cascade)
+  attendant      User           @relation(fields: [attendantId], references: [id])
+  dispenser      DispenserUnit  @relation(fields: [dispenserId], references: [id])
+
+  @@unique([shiftSessionId, attendantId, dispenserId])
+  @@map("shift_session_worker_assignments")
+}
+
+// ----------------------------------------------------
+// DAILY METER READINGS & AUDIT REVISIONS
+// ----------------------------------------------------
+
+model NozzleShiftReading {
+  id                  String         @id @default(uuid())
+  shiftSessionId      String
+  nozzleId            String
+  attendantId         String
+
+  openingMeter        Decimal        @db.Decimal(12, 3)
+  openingConfirmed    Boolean        @default(true)
+  openingConfirmedAt  DateTime       @default(now())
+  openingConfirmedById String
+
+  closingMeter        Decimal        @db.Decimal(12, 3) @default(0.000)
+  closingRecordedAt   DateTime?
+
+  testingLiters       Decimal        @db.Decimal(8, 3) @default(0.000) // Density/Calibration return to tank
+  meterDifference     Decimal        @db.Decimal(12, 3) @default(0.000) // Closing - Opening
+  netDispensedLiters  Decimal        @db.Decimal(12, 3) @default(0.000) // Difference - Testing
+  pricePerLiter       Decimal        @db.Decimal(10, 2)
+  grossAmount         Decimal        @db.Decimal(12, 2) @default(0.00) // netDispensedLiters * pricePerLiter
+
+  isRolloverApproved  Boolean        @default(false) // If counter rollover 99999.999 -> 00000.000
+  rolloverApprovedBy  String?
+
+  readingSource       ReadingSource  @default(MANUAL)
+  isVerified          Boolean        @default(false)
+  verifiedAt          DateTime?
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  shiftSession        ShiftSession   @relation(fields: [shiftSessionId], references: [id], onDelete: Cascade)
+  nozzle              Nozzle         @relation(fields: [nozzleId], references: [id])
+  attendant           User           @relation("ReadingAttendant", fields: [attendantId], references: [id])
+  confirmedBy         User           @relation("ReadingConfirmedBy", fields: [openingConfirmedById], references: [id])
+  revisions           ReadingRevision[]
+
+  @@unique([shiftSessionId, nozzleId])
+  @@index([shiftSessionId])
+  @@index([nozzleId])
+  @@map("nozzle_shift_readings")
+}
+
+model ReadingRevision {
+  id             String             @id @default(uuid())
+  readingId      String
+  fieldName      String             // "closingMeter", "testingLiters", etc.
+  oldValue       String
+  newValue       String
+  reason         String
+  changedById    String
+  createdAt      DateTime           @default(now())
+
+  reading        NozzleShiftReading @relation(fields: [readingId], references: [id], onDelete: Cascade)
+  changedBy      User               @relation("RevisionChangedBy", fields: [changedById], references: [id])
+
+  @@map("reading_revisions")
+}
+
+// ----------------------------------------------------
+// PAYMENT TRANSACTIONS & RECONCILIATION
+// ----------------------------------------------------
+
+model ShiftPaymentTransaction {
+  id              String         @id @default(uuid())
+  shiftSessionId  String
+  paymentMode     PaymentMode
+  amount          Decimal        @db.Decimal(12, 2)
+  referenceNumber String?        // UTR number, Batch ID, Slip ID
+  notes           String?
+  recordedById    String
+  createdAt       DateTime       @default(now())
+
+  shiftSession    ShiftSession   @relation(fields: [shiftSessionId], references: [id], onDelete: Cascade)
+  recordedBy      User           @relation("PaymentRecordedBy", fields: [recordedById], references: [id])
+
+  @@map("shift_payment_transactions")
+}
+
+model ShiftSettlement {
+  id                    String         @id @default(uuid())
+  shiftSessionId        String         @unique
+  totalFuelSalesAmount  Decimal        @db.Decimal(12, 2)
+  totalOtherSalesAmount Decimal        @db.Decimal(12, 2) @default(0.00)
+  grossRevenue          Decimal        @db.Decimal(12, 2)
+
+  // Payments Breakdown
+  cashCollected         Decimal        @db.Decimal(12, 2) @default(0.00)
+  upiCollected          Decimal        @db.Decimal(12, 2) @default(0.00)
+  debitCardCollected    Decimal        @db.Decimal(12, 2) @default(0.00)
+  creditCardCollected   Decimal        @db.Decimal(12, 2) @default(0.00)
+  fleetCardCollected    Decimal        @db.Decimal(12, 2) @default(0.00)
+  creditSalesAmount     Decimal        @db.Decimal(12, 2) @default(0.00)
+  expensesDeducted      Decimal        @db.Decimal(12, 2) @default(0.00)
+
+  // Reconciliation Variance
+  totalAccounted        Decimal        @db.Decimal(12, 2) // Cash + Digital + Credit + Expenses
+  cashExpected          Decimal        @db.Decimal(12, 2) // Gross - Digital - Credit - Expenses
+  varianceAmount        Decimal        @db.Decimal(12, 2) // CashCollected - CashExpected
+  varianceStatus        VarianceStatus @default(BALANCED)
+  remarks               String?
+  reconciledAt          DateTime       @default(now())
+
+  shiftSession          ShiftSession   @relation(fields: [shiftSessionId], references: [id], onDelete: Cascade)
+
+  @@map("shift_settlements")
+}
+
+// ----------------------------------------------------
+// B2B CREDIT / UDHAAR LEDGER
+// ----------------------------------------------------
+
+model CreditCustomer {
+  id                 String          @id @default(uuid())
+  companyName        String
+  contactPerson      String
+  phone              String          @unique
+  gstin              String?
+  creditLimit        Decimal         @db.Decimal(12, 2)
+  currentBalance     Decimal         @db.Decimal(12, 2) @default(0.00)
+  isActive           Boolean         @default(true)
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  vehicles           CreditVehicle[]
+  creditSales        CreditSaleTransaction[]
+  payments           CreditPayment[]
+  ledgerEntries      CustomerLedgerEntry[]
+
+  @@map("credit_customers")
+}
+
+model CreditVehicle {
+  id               String          @id @default(uuid())
+  customerId       String
+  vehicleNumber    String          // e.g. "WB-02-AB-9871"
+  driverName       String?
+  dailyLimitLiters Decimal?        @db.Decimal(8, 2)
+  isActive         Boolean         @default(true)
+
+  customer         CreditCustomer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  creditSales      CreditSaleTransaction[]
+
+  @@unique([customerId, vehicleNumber])
+  @@map("credit_vehicles")
+}
+
+model CreditSaleTransaction {
+  id               String          @id @default(uuid())
+  shiftSessionId   String
+  customerId       String
+  vehicleId        String?
+  nozzleId         String
+  fuelTypeId       String
+  liters           Decimal         @db.Decimal(10, 3)
+  ratePerLiter     Decimal         @db.Decimal(10, 2)
+  totalAmount      Decimal         @db.Decimal(12, 2)
+  billNumber       String          // Indent or slip reference
+  workerId         String
+  driverSignatureUrl String?
+  createdAt        DateTime        @default(now())
+
+  shiftSession     ShiftSession    @relation(fields: [shiftSessionId], references: [id])
+  customer         CreditCustomer  @relation(fields: [customerId], references: [id])
+  vehicle          CreditVehicle?  @relation(fields: [vehicleId], references: [id])
+  nozzle           Nozzle          @relation(fields: [nozzleId], references: [id])
+  fuelType         FuelType        @relation(fields: [fuelTypeId], references: [id])
+  worker           User            @relation("CreditSaleRecordedBy", fields: [workerId], references: [id])
+
+  @@map("credit_sale_transactions")
+}
+
+model CustomerLedgerEntry {
+  id               String          @id @default(uuid())
+  customerId       String
+  entryType        LedgerEntryType
+  amount           Decimal         @db.Decimal(12, 2)
+  runningBalance   Decimal         @db.Decimal(12, 2)
+  referenceNumber  String?
+  notes            String?
+  createdAt        DateTime        @default(now())
+
+  customer         CreditCustomer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@map("customer_ledger_entries")
+}
+
+model CreditPayment {
+  id               String          @id @default(uuid())
+  customerId       String
+  amountPaid       Decimal         @db.Decimal(12, 2)
+  paymentMode      PaymentMode
+  referenceNumber  String?         // NEFT, Cheque, UPI UTR
+  recordedById     String
+  paymentDate      DateTime        @default(now())
+  notes            String?
+
+  customer         CreditCustomer  @relation(fields: [customerId], references: [id])
+  recordedBy       User            @relation("CreditPaymentRecordedBy", fields: [recordedById], references: [id])
+
+  @@map("credit_payments")
+}
+
+// ----------------------------------------------------
+// FORECOURT & OFFICE EXPENSES
+// ----------------------------------------------------
+
+model Expense {
+  id               String          @id @default(uuid())
+  shiftSessionId   String?
+  category         ExpenseCategory
+  amount           Decimal         @db.Decimal(10, 2)
+  description      String
+  remarks          String?
+  receiptUrl       String?
+  status           ExpenseStatus   @default(APPROVED)
+  recordedById     String
+  approvedById     String?
+  approvedAt       DateTime?
+  createdAt        DateTime        @default(now())
+
+  shiftSession     ShiftSession?   @relation(fields: [shiftSessionId], references: [id])
+  recordedBy       User            @relation("ExpenseRecordedBy", fields: [recordedById], references: [id])
+  approvedBy       User?           @relation("ExpenseApprovedBy", fields: [approvedById], references: [id])
+
+  @@map("expenses")
+}
+
+// ----------------------------------------------------
+// SEPARATE EMPLOYEE ATTENDANCE RECORDS
+// ----------------------------------------------------
+
+model EmployeeAttendance {
+  id                      String                    @id @default(uuid())
+  shiftSessionId          String?
+  shiftMasterId           String?
+  employeeId              String
+  attendanceDate          DateTime                  @db.Date
+  scheduledStartTime      DateTime?
+  scheduledEndTime        DateTime?
+  checkInTime             DateTime                  @default(now())
+  checkOutTime            DateTime?
+  workingDurationMinutes  Int?                      @default(0)
+  isLate                  Boolean                   @default(false)
+  lateMinutes             Int                       @default(0)
+  isEarlyDeparture        Boolean                   @default(false)
+  earlyDepartureMinutes   Int                       @default(0)
+  status                  AttendanceStatus          @default(PRESENT)
+  overtimeMinutes         Int                       @default(0)
+  approvedOvertimeMinutes Int                       @default(0)
+  overtimeApprovedById    String?
+  overtimeApprovedAt      DateTime?
+  verifiedById            String?
+  verifiedAt              DateTime?
+  remarks                 String?
+  createdAt               DateTime                  @default(now())
+  updatedAt               DateTime                  @updatedAt
+
+  shiftSession            ShiftSession?             @relation(fields: [shiftSessionId], references: [id])
+  shiftMaster             ShiftMaster?              @relation(fields: [shiftMasterId], references: [id])
+  employee                User                      @relation("EmployeeAttendanceRel", fields: [employeeId], references: [id])
+  verifiedBy              User?                     @relation("AttendanceVerifiedBy", fields: [verifiedById], references: [id])
+  overtimeApprovedBy      User?                     @relation("OvertimeApprovedBy", fields: [overtimeApprovedById], references: [id])
+  corrections             AttendanceCorrectionLog[]
+
+  @@unique([employeeId, attendanceDate])
+  @@index([attendanceDate])
+  @@index([status])
+  @@map("employee_attendance")
+}
+
+model AttendanceCorrectionLog {
+  id                      String             @id @default(uuid())
+  attendanceId            String
+  correctedById           String
+  previousStatus          AttendanceStatus
+  newStatus               AttendanceStatus
+  previousCheckIn         DateTime?
+  newCheckIn              DateTime?
+  previousCheckOut        DateTime?
+  newCheckOut             DateTime?
+  previousOvertimeMinutes Int?
+  newOvertimeMinutes      Int?
+  reason                  String
+  createdAt               DateTime           @default(now())
+
+  attendance              EmployeeAttendance @relation(fields: [attendanceId], references: [id], onDelete: Cascade)
+  correctedBy             User               @relation("AttendanceCorrectionAuthor", fields: [correctedById], references: [id])
+
+  @@map("attendance_correction_logs")
+}
+
+model EmployeeSchedule {
+  id                String       @id @default(uuid())
+  employeeId        String
+  shiftMasterId     String
+  effectiveDate     DateTime     @db.Date
+  endDate           DateTime?    @db.Date
+  dayOfWeek         Int?         // 0=Sun, 1=Mon, ..., 6=Sat, null = every day
+  isRotational      Boolean      @default(false)
+  rotationFrequency String?      // "WEEKLY", "BIWEEKLY", "MONTHLY"
+  status            String       @default("ACTIVE") // ACTIVE, INACTIVE
+  assignedById      String
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  employee          User         @relation("EmployeeAssignedSchedules", fields: [employeeId], references: [id], onDelete: Cascade)
+  shiftMaster       ShiftMaster  @relation(fields: [shiftMasterId], references: [id], onDelete: Cascade)
+  assignedBy        User         @relation("ScheduleAssignedBy", fields: [assignedById], references: [id])
+
+  @@map("employee_schedules")
+}
+
+model LeaveRequest {
+  id              String       @id @default(uuid())
+  employeeId      String
+  leaveType       LeaveType    @default(CASUAL)
+  startDate       DateTime     @db.Date
+  endDate         DateTime     @db.Date
+  totalDays       Int          @default(1)
+  reason          String
+  status          LeaveStatus  @default(PENDING)
+  appliedAt       DateTime     @default(now())
+  approvedById    String?
+  approvedAt      DateTime?
+  rejectionReason String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  employee        User         @relation("EmployeeLeaveRequests", fields: [employeeId], references: [id], onDelete: Cascade)
+  approvedBy      User?        @relation("LeaveApprovedBy", fields: [approvedById], references: [id])
+
+  @@map("leave_requests")
+}
+
+// ----------------------------------------------------
+// AUDIT LOGGING
+// ----------------------------------------------------
+
+model AuditLog {
+  id           String    @id @default(uuid())
+  entityName   String
+  entityId     String
+  action       String    // CREATE, UPDATE, DELETE, PRICE_CHANGE, SHIFT_SUBMIT, SHIFT_APPROVE, SHIFT_REJECT, SHIFT_CLOSE
+  previousData Json?
+  newData      Json?
+  userId       String
+  ipAddress    String?
+  createdAt    DateTime  @default(now())
+
+  user         User      @relation(fields: [userId], references: [id])
+
+  @@map("audit_logs")
+}
+
+// ----------------------------------------------------
+// SUPPLIERS & OIL MARKETING COMPANIES
+// ----------------------------------------------------
+
+model Supplier {
+  id            String         @id @default(uuid())
+  name          String         // e.g. "Indian Oil Corporation Ltd (IOCL)"
+  supplierCode  String         @unique // e.g. "SUP-IOCL-01"
+  contactPerson String?
+  phone         String?
+  email         String?
+  gstin         String?
+  address       String?
+  status        CommonStatus   @default(ACTIVE)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  purchases     PurchaseOrder[]
+
+  @@map("suppliers")
+}
+
+// ----------------------------------------------------
+// PURCHASE ORDERS & FUEL DECANTATION
+// ----------------------------------------------------
+
+model PurchaseOrder {
+  id                    String            @id @default(uuid())
+  supplierId            String
+  purchaseDate          DateTime          @db.Date
+  indentNumber          String            // e.g. "IND-2026-11-001"
+  invoiceNumber         String            // e.g. "INV-IOCL-987654"
+  tankerNumber          String            // e.g. "MH-12-AB-5678"
+  driverName            String?
+  driverPhone           String?
+  deliveryTime          DateTime?
+  status                PurchaseStatus    @default(DRAFT)
+  totalInvoiceAmount    Decimal           @db.Decimal(12, 2)
+  totalInvoiceQuantity  Decimal           @db.Decimal(12, 3)
+  totalReceivedQuantity Decimal           @db.Decimal(12, 3)
+  totalShortageQuantity Decimal           @db.Decimal(12, 3) @default(0.000)
+  remarks               String?
+  invoiceDocumentUrl    String?
+  isStockUpdated        Boolean           @default(false)
+  stockUpdatedAt        DateTime?
+  createdById           String
+  verifiedById          String?
+  approvedById          String?
+  rejectedById          String?
+  rejectionReason       String?
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
+
+  supplier              Supplier          @relation(fields: [supplierId], references: [id])
+  createdBy             User              @relation("PurchaseCreatedBy", fields: [createdById], references: [id])
+  verifiedBy            User?             @relation("PurchaseVerifiedBy", fields: [verifiedById], references: [id])
+  approvedBy            User?             @relation("PurchaseApprovedBy", fields: [approvedById], references: [id])
+  rejectedBy            User?             @relation("PurchaseRejectedBy", fields: [rejectedById], references: [id])
+  items                 PurchaseOrderItem[]
+  stockLedgerEntries    StockLedger[]
+  discrepancies         DiscrepancyRecord[]
+
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderItem {
+  id                     String         @id @default(uuid())
+  purchaseOrderId        String
+  fuelTypeId             String
+  tankId                 String
+  invoiceQuantity        Decimal        @db.Decimal(12, 3)
+  actualReceivedQuantity Decimal        @db.Decimal(12, 3)
+  shortageQuantity       Decimal        @db.Decimal(12, 3) @default(0.000)
+  purchaseRate           Decimal        @db.Decimal(10, 2)
+  totalAmount            Decimal        @db.Decimal(12, 2)
+  densityObserved        Decimal?       @db.Decimal(6, 2)
+  temperatureObserved    Decimal?       @db.Decimal(5, 2)
+  chamberNumber          String?
+  tankDipBeforeMm        Decimal?       @db.Decimal(8, 2)
+  tankDipAfterMm         Decimal?       @db.Decimal(8, 2)
+  remarks                String?
+
+  purchaseOrder          PurchaseOrder  @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  fuelType               FuelType       @relation(fields: [fuelTypeId], references: [id])
+  tank                   Tank           @relation(fields: [tankId], references: [id])
+
+  @@map("purchase_order_items")
+}
+
+// ----------------------------------------------------
+// STOCK LEDGER (SINGLE SOURCE OF TRUTH)
+// ----------------------------------------------------
+
+model StockLedger {
+  id              String            @id @default(uuid())
+  tankId          String
+  fuelTypeId      String
+  transactionType StockMovementType
+  referenceType   String?           // "PURCHASE_ORDER", "SHIFT_SESSION", "MANUAL_ADJUSTMENT", "DIP_READING"
+  referenceId     String?
+  quantityIn      Decimal           @db.Decimal(12, 3) @default(0.000)
+  quantityOut     Decimal           @db.Decimal(12, 3) @default(0.000)
+  balanceAfter    Decimal           @db.Decimal(12, 3)
+  unitPrice       Decimal?          @db.Decimal(10, 2)
+  description     String
+  recordedById    String
+  purchaseOrderId String?
+  shiftSessionId  String?
+  transactionDate DateTime          @default(now())
+  createdAt       DateTime          @default(now())
+
+  tank            Tank              @relation(fields: [tankId], references: [id])
+  fuelType        FuelType          @relation(fields: [fuelTypeId], references: [id])
+  recordedBy      User              @relation("StockLedgerRecordedBy", fields: [recordedById], references: [id])
+  purchaseOrder   PurchaseOrder?    @relation(fields: [purchaseOrderId], references: [id])
+  shiftSession    ShiftSession?     @relation(fields: [shiftSessionId], references: [id])
+
+  @@map("stock_ledger")
+}
+
+// ----------------------------------------------------
+// TANK DIP MEASUREMENTS & PHYSICAL RECONCILIATION
+// ----------------------------------------------------
+
+model TankDipReading {
+  id                    String           @id @default(uuid())
+  tankId                String
+  readingDate           DateTime         @db.Date
+  dipMm                 Decimal          @db.Decimal(8, 2)
+  waterDipMm            Decimal?         @db.Decimal(6, 2) @default(0.00)
+  convertedVolumeLiters Decimal          @db.Decimal(12, 3)
+  bookOpeningStock      Decimal          @db.Decimal(12, 3)
+  bookReceipts          Decimal          @db.Decimal(12, 3) @default(0.000)
+  bookSales             Decimal          @db.Decimal(12, 3) @default(0.000)
+  bookTesting           Decimal          @db.Decimal(12, 3) @default(0.000)
+  bookAdjustments       Decimal          @db.Decimal(12, 3) @default(0.000)
+  expectedClosingStock  Decimal          @db.Decimal(12, 3)
+  actualPhysicalStock   Decimal          @db.Decimal(12, 3)
+  varianceLiters        Decimal          @db.Decimal(12, 3)
+  readingSource         DipReadingSource @default(MANUAL_DIP)
+  atgDeviceId           String?
+  atgTemperature        Decimal?         @db.Decimal(5, 2)
+  remarks               String?
+  enteredById           String
+  verifiedById          String?
+  verifiedAt            DateTime?
+  isAdjustmentApplied   Boolean          @default(false)
+  createdAt             DateTime         @default(now())
+
+  tank                  Tank             @relation(fields: [tankId], references: [id])
+  enteredBy             User             @relation("DipEnteredBy", fields: [enteredById], references: [id])
+  verifiedBy            User?            @relation("DipVerifiedBy", fields: [verifiedById], references: [id])
+
+  @@map("tank_dip_readings")
+}
+
+// ----------------------------------------------------
+// APPROVED STOCK ADJUSTMENTS (CORRECTIONS / LEAKAGE / EVAPORATION)
+// ----------------------------------------------------
+
+model StockAdjustment {
+  id              String           @id @default(uuid())
+  tankId          String
+  fuelTypeId      String
+  adjustmentType  AdjustmentType
+  volumeLiters    Decimal          @db.Decimal(12, 3)
+  reason          String
+  status          AdjustmentStatus @default(PENDING_APPROVAL)
+  requestedById   String
+  approvedById    String?
+  approvedAt      DateTime?
+  rejectionReason String?
+  createdAt       DateTime         @default(now())
+
+  tank            Tank             @relation(fields: [tankId], references: [id])
+  fuelType        FuelType         @relation(fields: [fuelTypeId], references: [id])
+  requestedBy     User             @relation("AdjustmentRequestedBy", fields: [requestedById], references: [id])
+  approvedBy      User?            @relation("AdjustmentApprovedBy", fields: [approvedById], references: [id])
+
+  @@map("stock_adjustments")
+}
+
+// ----------------------------------------------------
+// AUTOMATIC SHIFT HANDOVER AUDIT LOG
+// ----------------------------------------------------
+
+model ShiftHandoverLog {
+  id                    String        @id @default(uuid())
+  nozzleId              String
+  fromSessionId         String?
+  toSessionId           String
+  outgoingWorkerId      String?
+  incomingWorkerId      String
+  previousClosingMeter  Decimal       @db.Decimal(12, 3)
+  suggestedOpeningMeter Decimal       @db.Decimal(12, 3)
+  actualOpeningMeter    Decimal       @db.Decimal(12, 3)
+  isMismatch            Boolean       @default(false)
+  mismatchDiff          Decimal?      @db.Decimal(12, 3)
+  mismatchReason        String?
+  isMeterReset          Boolean       @default(false)
+  resetReason           String?
+  managerOverrideId     String?
+  overrideReason        String?
+  handoverTimestamp     DateTime      @default(now())
+
+  nozzle                Nozzle        @relation(fields: [nozzleId], references: [id])
+  fromSession           ShiftSession? @relation("HandoverFromSession", fields: [fromSessionId], references: [id])
+  toSession             ShiftSession  @relation("HandoverToSession", fields: [toSessionId], references: [id])
+  outgoingWorker        User?         @relation("HandoverOutgoingWorker", fields: [outgoingWorkerId], references: [id])
+  incomingWorker        User          @relation("HandoverIncomingWorker", fields: [incomingWorkerId], references: [id])
+  managerOverride       User?         @relation("HandoverManagerOverride", fields: [managerOverrideId], references: [id])
+
+  @@map("shift_handover_logs")
+}
+
+// ----------------------------------------------------
+// CASH DENOMINATION COUNTING & RECONCILIATION
+// ----------------------------------------------------
+
+model CurrencyDenomination {
+  id           String           @id @default(uuid())
+  value        Int              // 500, 200, 100, 50, 20, 10, 5, 2, 1
+  type         DenominationType @default(NOTE)
+  label        String           // "₹500 Note", "₹10 Coin"
+  displayOrder Int              @default(0)
+  isActive     Boolean          @default(true)
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  @@unique([value, type])
+  @@map("currency_denominations")
+}
+
+model ShiftCashReconciliation {
+  id                 String                   @id @default(uuid())
+  shiftSessionId     String                   @unique
+  openingFloat       Decimal                  @db.Decimal(12, 2) @default(0.00)
+  cashSales          Decimal                  @db.Decimal(12, 2) @default(0.00)
+  cashRefunds        Decimal                  @db.Decimal(12, 2) @default(0.00)
+  cashExpenses       Decimal                  @db.Decimal(12, 2) @default(0.00)
+  cashDrops          Decimal                  @db.Decimal(12, 2) @default(0.00)
+  expectedCash       Decimal                  @db.Decimal(12, 2)
+  actualPhysicalCash Decimal                  @db.Decimal(12, 2)
+  varianceAmount     Decimal                  @db.Decimal(12, 2)
+  varianceStatus     VarianceStatus           @default(BALANCED)
+  workerRemarks      String?
+  managerRemarks     String?
+  status             CashReconciliationStatus @default(PENDING_VERIFICATION)
+
+  enteredById        String
+  enteredAt          DateTime                 @default(now())
+  verifiedById       String?
+  verifiedAt         DateTime?
+
+  // Array of { value: number, type: 'NOTE'|'COIN', count: number, total: number }
+  denominations      Json                     @default("[]")
+
+  shiftSession       ShiftSession             @relation(fields: [shiftSessionId], references: [id], onDelete: Cascade)
+  enteredBy          User                     @relation("CashReconEnteredBy", fields: [enteredById], references: [id])
+  verifiedBy         User?                    @relation("CashReconVerifiedBy", fields: [verifiedById], references: [id])
+
+  @@map("shift_cash_reconciliations")
+}
+
+// ----------------------------------------------------
+// AUTOMATIC DISCREPANCY DETECTION & ALERT SYSTEM
+// ----------------------------------------------------
+
+model DiscrepancyThresholdConfig {
+  id                             String   @id @default(uuid())
+  maxTestingLitersPerShift       Decimal  @db.Decimal(8, 2) @default(15.00)
+  unusuallyHighSalesLiters       Decimal  @db.Decimal(10, 2) @default(3000.00)
+  unusuallyLowSalesLiters        Decimal  @db.Decimal(8, 2) @default(5.00)
+  cashVarianceWarningThreshold   Decimal  @db.Decimal(10, 2) @default(50.00)
+  cashVarianceCriticalThreshold  Decimal  @db.Decimal(10, 2) @default(500.00)
+  stockDipToleranceLiters        Decimal  @db.Decimal(10, 2) @default(50.00)
+  purchaseQuantityToleranceLiters Decimal @db.Decimal(10, 2) @default(10.00)
+  shiftClosingGraceHours         Decimal  @db.Decimal(5, 2) @default(2.00)
+  priceCalculationTolerance      Decimal  @db.Decimal(6, 2) @default(1.00)
+  updatedById                    String?
+  updatedAt                      DateTime @updatedAt
+
+  updatedBy                      User?    @relation("ThresholdsUpdatedBy", fields: [updatedById], references: [id])
+
+  @@map("discrepancy_threshold_configs")
+}
+
+model DiscrepancyRecord {
+  id                 String              @id @default(uuid())
+  discrepancyNumber  String              @unique // e.g. "DISC-2026-0001"
+  category           DiscrepancyCategory
+  type               DiscrepancyType
+  severity           DiscrepancySeverity @default(WARNING)
+  title              String
+  description        String
+  expectedValue      String
+  actualValue        String
+  difference         String?
+  status             DiscrepancyStatus   @default(DETECTED)
+
+  // Contextual Relations
+  shiftSessionId     String?
+  workerId           String?
+  dispenserId        String?
+  nozzleId           String?
+  tankId             String?
+  purchaseOrderId    String?
+  assignedManagerId  String?
+
+  detectedAt         DateTime            @default(now())
+  resolvedAt         DateTime?
+  resolvedById       String?
+  resolutionRemarks  String?
+  resolutionAction   String?
+
+  shiftSession       ShiftSession?       @relation(fields: [shiftSessionId], references: [id])
+  worker             User?               @relation("DiscrepancyWorker", fields: [workerId], references: [id])
+  dispenser          DispenserUnit?      @relation(fields: [dispenserId], references: [id])
+  nozzle             Nozzle?             @relation(fields: [nozzleId], references: [id])
+  tank               Tank?               @relation(fields: [tankId], references: [id])
+  purchaseOrder      PurchaseOrder?      @relation(fields: [purchaseOrderId], references: [id])
+  assignedManager    User?               @relation("DiscrepancyAssignedManager", fields: [assignedManagerId], references: [id])
+  resolvedBy         User?               @relation("DiscrepancyResolvedBy", fields: [resolvedById], references: [id])
+
+  history            DiscrepancyResolutionLog[]
+  notifications      DiscrepancyNotification[]
+
+  @@map("discrepancy_records")
+}
+
+model DiscrepancyResolutionLog {
+  id              String             @id @default(uuid())
+  discrepancyId   String
+  action          String             // STATUS_CHANGE, ASSIGNMENT, INVESTIGATION_NOTE, RESOLVE, REJECT
+  fromStatus      DiscrepancyStatus?
+  toStatus        DiscrepancyStatus
+  remarks         String
+  performedById   String
+  performedAt     DateTime           @default(now())
+
+  discrepancy     DiscrepancyRecord  @relation(fields: [discrepancyId], references: [id], onDelete: Cascade)
+  performedBy     User               @relation("DiscrepancyLogPerformedBy", fields: [performedById], references: [id])
+
+  @@map("discrepancy_resolution_logs")
+}
+
+model DiscrepancyNotification {
+  id              String              @id @default(uuid())
+  discrepancyId   String
+  recipientId     String
+  title           String
+  message         String
+  severity        DiscrepancySeverity
+  isRead          Boolean             @default(false)
+  readAt          DateTime?
+  createdAt       DateTime            @default(now())
+
+  discrepancy     DiscrepancyRecord   @relation(fields: [discrepancyId], references: [id], onDelete: Cascade)
+  recipient       User                @relation("DiscrepancyNotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@map("discrepancy_notifications")
+}
+
+// ----------------------------------------------------
+// OWNER DAILY BUSINESS SUMMARY
+// ----------------------------------------------------
+
+model OwnerDailySummary {
+  id                     String              @id @default(uuid())
+  summaryDate            DateTime            @db.Date @unique
+  status                 DailySummaryStatus  @default(PROVISIONAL)
+  
+  // Fuel Sales
+  petrolLitersSold       Decimal             @db.Decimal(12, 2) @default(0)
+  petrolRevenue          Decimal             @db.Decimal(14, 2) @default(0)
+  dieselLitersSold       Decimal             @db.Decimal(12, 2) @default(0)
+  dieselRevenue          Decimal             @db.Decimal(14, 2) @default(0)
+  totalLitersSold        Decimal             @db.Decimal(12, 2) @default(0)
+  totalFuelSalesAmount   Decimal             @db.Decimal(14, 2) @default(0)
+
+  // Payment Collections (Physical Cash vs Digital)
+  cashCollection         Decimal             @db.Decimal(14, 2) @default(0)
+  upiCollection          Decimal             @db.Decimal(14, 2) @default(0)
+  cardCollection         Decimal             @db.Decimal(14, 2) @default(0)
+  otherDigitalCollection Decimal             @db.Decimal(14, 2) @default(0)
+  totalCollections       Decimal             @db.Decimal(14, 2) @default(0)
+
+  // Credit (Udhaar)
+  creditSalesAmount      Decimal             @db.Decimal(14, 2) @default(0)
+  creditPaymentsReceived Decimal             @db.Decimal(14, 2) @default(0)
+  totalOutstandingCredit Decimal             @db.Decimal(14, 2) @default(0)
+
+  // Expenses
+  employeeExpenses       Decimal             @db.Decimal(12, 2) @default(0)
+  officeExpenses         Decimal             @db.Decimal(12, 2) @default(0)
+  otherExpenses          Decimal             @db.Decimal(12, 2) @default(0)
+  totalExpenses          Decimal             @db.Decimal(14, 2) @default(0)
+
+  // Stock Metrics (Petrol & Diesel)
+  petrolOpeningStock     Decimal             @db.Decimal(12, 2) @default(0)
+  petrolPurchases        Decimal             @db.Decimal(12, 2) @default(0)
+  petrolSalesStock       Decimal             @db.Decimal(12, 2) @default(0)
+  petrolExpectedClosing  Decimal             @db.Decimal(12, 2) @default(0)
+  petrolPhysicalStock    Decimal?            @db.Decimal(12, 2)
+  petrolStockVariance    Decimal?            @db.Decimal(12, 2)
+
+  dieselOpeningStock     Decimal             @db.Decimal(12, 2) @default(0)
+  dieselPurchases        Decimal             @db.Decimal(12, 2) @default(0)
+  dieselSalesStock       Decimal             @db.Decimal(12, 2) @default(0)
+  dieselExpectedClosing  Decimal             @db.Decimal(12, 2) @default(0)
+  dieselPhysicalStock    Decimal?            @db.Decimal(12, 2)
+  dieselStockVariance    Decimal?            @db.Decimal(12, 2)
+
+  // Staff & Shifts
+  employeesScheduled     Int                 @default(0)
+  employeesPresent       Int                 @default(0)
+  employeesAbsent        Int                 @default(0)
+  shiftsCompleted        Int                 @default(0)
+  shiftsPending          Int                 @default(0)
+  pendingApprovals       Int                 @default(0)
+
+  // Financial Verification & Reconciliation
+  cashDifference         Decimal             @db.Decimal(12, 2) @default(0)
+  pendingReconciliations Int                 @default(0)
+  unresolvedDiscrepancies Int                @default(0)
+
+  // JSON Breakdowns
+  machineBreakdown       Json?               // [{ machineId, machineNumber, liters, amount, nozzles: [...] }]
+  nozzleReadings         Json?               // [{ nozzleNumber, fuelCode, opening, closing, testing, netLiters, amount }]
+  paymentBreakdown       Json?
+
+  // Metadata & Audit
+  isFinalized            Boolean             @default(false)
+  finalizedAt            DateTime?
+  finalizedById          String?
+  generatedAt            DateTime            @default(now())
+  updatedAt              DateTime            @updatedAt
+
+  // Future Delivery Integration Metadata
+  whatsappDispatched     Boolean             @default(false)
+  whatsappDispatchedAt   DateTime?
+  emailDispatched        Boolean             @default(false)
+  emailDispatchedAt      DateTime?
+
+  finalizedBy            User?               @relation("DailySummaryFinalizedBy", fields: [finalizedById], references: [id])
+
+  @@map("owner_daily_summaries")
+}
+

@@ -1,0 +1,23 @@
+{
+  "name": "petrol-pump-management-system",
+  "version": "1.0.0",
+  "description": "Professional Petrol Pump Management System (PPMS)",
+  "private": true,
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "dev": "concurrently -n \"DB,API,WEB\" -c \"magenta,blue,green\" \"npm run db:daemon --workspace=backend\" \"npm run dev --workspace=backend\" \"npm run dev --workspace=frontend\"",
+    "dev:backend": "npm run dev --workspace=backend",
+    "dev:frontend": "npm run dev --workspace=frontend",
+    "db:start": "npm run db:start --workspace=backend",
+    "db:migrate": "npm run db:migrate --workspace=backend",
+    "db:seed": "npm run db:seed --workspace=backend",
+    "test": "npm run test --workspace=backend",
+    "build": "npm run build --workspaces --if-present"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  }
+}
