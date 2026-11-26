@@ -1,7 +1,7 @@
 module.exports = {
   apps: [
     {
-      name: 'petrol-pump-api',
+      name: 'asif-petrol-pump-api',
       script: './dist/server.js',
       cwd: './backend',
       instances: 'max',
