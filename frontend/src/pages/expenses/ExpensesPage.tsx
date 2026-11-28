@@ -14,6 +14,7 @@ import { Expense, ExpenseCategory } from '../../types/index.js';
 import { Badge } from '../../components/common/Badge.js';
 import { Modal } from '../../components/common/Modal.js';
 import { EmptyState } from '../../components/common/EmptyState.js';
+import { ResponsiveTable } from '../../components/common/ResponsiveTable.js';
 
 export const ExpensesPage: React.FC = () => {
   const [expenses, setExpenses] = useState<Expense[]>([]);
@@ -165,86 +166,152 @@ export const ExpensesPage: React.FC = () => {
           onAction={() => setExpenseModalOpen(true)}
         />
       ) : (
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-500 font-medium border-b border-slate-200">
-                <tr>
-                  <th className="py-3 px-4">Date</th>
-                  <th className="py-3 px-4">Category</th>
-                  <th className="py-3 px-4">Description</th>
-                  <th className="py-3 px-4">Recorded By</th>
-                  <th className="py-3 px-4">Amount</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Approval</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-slate-700">
-                {expenses.map((e) => (
-                  <tr key={e.id} className="hover:bg-slate-50/50">
-                    <td className="py-3 px-4 font-mono text-[11px] text-slate-500">
-                      {new Date(e.createdAt).toLocaleDateString('en-IN', {
-                        timeZone: 'Asia/Kolkata',
-                        day: '2-digit',
-                        month: 'short',
-                        year: 'numeric'
-                      })}
-                    </td>
-                    <td className="py-3 px-4 font-semibold text-slate-800">
-                      {e.category.replace('_', ' ')}
-                    </td>
-                    <td className="py-3 px-4 text-slate-600 max-w-sm truncate">
-                      {e.description}
-                    </td>
-                    <td className="py-3 px-4 text-slate-500">
-                      {e.recordedBy?.fullName}
-                    </td>
-                    <td className="py-3 px-4 font-mono font-bold text-slate-900 text-sm">
-                      ₹{Number(e.amount).toFixed(2)}
-                    </td>
-                    <td className="py-3 px-4">
-                      <Badge
-                        variant={
-                          e.status === 'APPROVED'
-                            ? 'success'
-                            : e.status === 'REJECTED'
-                            ? 'danger'
-                            : 'warning'
-                        }
-                      >
-                        {e.status}
-                      </Badge>
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      {e.status === 'PENDING_APPROVAL' ? (
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            onClick={() => handleApproveStatus(e.id, 'APPROVED')}
-                            title="Approve Expense"
-                            className="p-1 text-emerald-600 hover:bg-emerald-50 rounded"
-                          >
-                            <CheckCircle2 className="w-4 h-4" />
-                          </button>
-                          <button
-                            onClick={() => handleApproveStatus(e.id, 'REJECTED')}
-                            title="Reject Expense"
-                            className="p-1 text-rose-600 hover:bg-rose-50 rounded"
-                          >
-                            <XCircle className="w-4 h-4" />
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="text-[11px] text-slate-400">
-                          {e.approvedBy ? `by ${e.approvedBy.fullName}` : 'Approved'}
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <ResponsiveTable
+          data={expenses}
+          keyExtractor={(e) => e.id}
+          columns={[
+            {
+              key: 'date',
+              header: 'Date',
+              render: (e) => (
+                <span className="font-mono text-xs text-[#718096]">
+                  {new Date(e.createdAt).toLocaleDateString('en-IN', {
+                    timeZone: 'Asia/Kolkata',
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric'
+                  })}
+                </span>
+              )
+            },
+            {
+              key: 'category',
+              header: 'Category',
+              render: (e) => (
+                <span className="font-semibold text-[#243447]">{e.category.replace('_', ' ')}</span>
+              )
+            },
+            {
+              key: 'description',
+              header: 'Description',
+              render: (e) => (
+                <span className="text-[#718096] max-w-sm truncate block">{e.description}</span>
+              )
+            },
+            {
+              key: 'recordedBy',
+              header: 'Recorded By',
+              hideOnTablet: true,
+              render: (e) => <span className="text-[#718096]">{e.recordedBy?.fullName}</span>
+            },
+            {
+              key: 'amount',
+              header: 'Amount',
+              render: (e) => (
+                <span className="font-mono font-bold text-[#243447] text-sm">
+                  ₹{Number(e.amount).toFixed(2)}
+                </span>
+              )
+            },
+            {
+              key: 'status',
+              header: 'Status',
+              render: (e) => (
+                <Badge
+                  variant={
+                    e.status === 'APPROVED'
+                      ? 'success'
+                      : e.status === 'REJECTED'
+                      ? 'danger'
+                      : 'warning'
+                  }
+                >
+                  {e.status}
+                </Badge>
+              )
+            },
+            {
+              key: 'approval',
+              header: 'Approval',
+              align: 'right',
+              render: (e) =>
+                e.status === 'PENDING_APPROVAL' ? (
+                  <div className="flex items-center justify-end gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleApproveStatus(e.id, 'APPROVED')}
+                      title="Approve Expense"
+                      className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center text-[#16865B] hover:bg-emerald-50 rounded-lg"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleApproveStatus(e.id, 'REJECTED')}
+                      title="Reject Expense"
+                      className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center text-[#DC4545] hover:bg-rose-50 rounded-lg"
+                    >
+                      <XCircle className="w-4 h-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <span className="text-[11px] text-[#718096]">
+                    {e.approvedBy ? `by ${e.approvedBy.fullName}` : 'Approved'}
+                  </span>
+                )
+            }
+          ]}
+          renderMobileCard={(e) => (
+            <div className="space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-[#193653]">{e.category.replace('_', ' ')}</div>
+                  <div className="text-sm font-semibold text-[#243447] mt-0.5">{e.description}</div>
+                </div>
+                <div className="text-base font-mono font-bold text-[#243447] shrink-0">
+                  ₹{Number(e.amount).toFixed(2)}
+                </div>
+              </div>
+              <div className="flex items-center justify-between text-xs text-[#718096] pt-2 border-t border-[#E3E8EF]">
+                <div>
+                  <span>{e.recordedBy?.fullName}</span> •{' '}
+                  <span className="font-mono">
+                    {new Date(e.createdAt).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })}
+                  </span>
+                </div>
+                <Badge
+                  variant={
+                    e.status === 'APPROVED'
+                      ? 'success'
+                      : e.status === 'REJECTED'
+                      ? 'danger'
+                      : 'warning'
+                  }
+                >
+                  {e.status}
+                </Badge>
+              </div>
+              {e.status === 'PENDING_APPROVAL' && (
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => handleApproveStatus(e.id, 'APPROVED')}
+                    className="flex-1 min-h-[44px] py-2 bg-[#16865B] text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1"
+                  >
+                    <CheckCircle2 className="w-4 h-4" /> Approve
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleApproveStatus(e.id, 'REJECTED')}
+                    className="flex-1 min-h-[44px] py-2 bg-[#DC4545] text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1"
+                  >
+                    <XCircle className="w-4 h-4" /> Reject
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        />
       )}
 
       {/* RECORD EXPENSE MODAL */}
@@ -280,12 +347,13 @@ export const ExpensesPage: React.FC = () => {
             </label>
             <input
               type="number"
+              inputMode="decimal"
               step="0.01"
               required
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               placeholder="e.g. 250.00"
-              className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold"
+              className="w-full px-3 py-2.5 min-h-[44px] bg-white border border-[#E3E8EF] rounded-lg text-base sm:text-sm font-mono font-bold"
             />
           </div>
 

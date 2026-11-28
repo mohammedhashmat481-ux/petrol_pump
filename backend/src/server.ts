@@ -3,6 +3,8 @@ import cors from 'cors';
 import { config } from './config/index.js';
 import { apiV1Router } from './routes/index.js';
 import { errorHandler } from './middlewares/errorHandler.middleware.js';
+import { compressResponse } from './middlewares/compress.middleware.js';
+import { rateLimit } from './middlewares/rateLimit.middleware.js';
 
 const app = express();
 
@@ -11,6 +13,8 @@ app.use(cors({
   origin: true,
   credentials: true
 }));
+app.use(compressResponse);
+app.use(rateLimit(300, 60_000));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 

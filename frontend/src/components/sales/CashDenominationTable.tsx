@@ -453,69 +453,74 @@ export const CashDenominationTable: React.FC<CashDenominationTableProps> = ({
             </span>
           </div>
 
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-slate-500 font-medium border-b border-slate-200">
-              <tr>
-                <th className="py-2.5 px-3">Denomination</th>
-                <th className="py-2.5 px-3 w-40 text-center">Number of Notes</th>
-                <th className="py-2.5 px-3 text-right">Total Amount</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-slate-700">
-              {notes.map((item) => {
-                const count = counts[`NOTE_${item.value}`] || 0;
-                const total = count * item.value;
-                return (
-                  <tr key={`note_${item.value}`} className="hover:bg-slate-50/70">
-                    <td className="py-2.5 px-3">
-                      <div className="flex items-center gap-2">
-                        <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 text-[11px] font-bold rounded-md font-mono">
-                          ₹{item.value}
-                        </span>
-                        <span className="text-slate-600 font-medium">{item.label}</span>
-                      </div>
-                    </td>
-                    <td className="py-2.5 px-3">
-                      {readOnly ? (
-                        <div className="text-center font-mono font-bold text-slate-900">
-                          {count}
+          <div className="overflow-x-auto scroll-touch">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-500 font-medium border-b border-slate-200">
+                <tr>
+                  <th className="py-2.5 px-2.5 sm:px-3">Denom</th>
+                  <th className="py-2.5 px-2 sm:px-3 text-center">Count</th>
+                  <th className="py-2.5 px-2.5 sm:px-3 text-right">Total</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-slate-700">
+                {notes.map((item) => {
+                  const count = counts[`NOTE_${item.value}`] || 0;
+                  const total = count * item.value;
+                  return (
+                    <tr key={`note_${item.value}`} className="hover:bg-slate-50/70">
+                      <td className="py-2.5 px-2.5 sm:px-3">
+                        <div className="flex items-center gap-1.5 sm:gap-2">
+                          <span className="px-2 py-0.5 bg-emerald-100 text-[#16865B] text-[11px] font-bold rounded-md font-mono">
+                            ₹{item.value}
+                          </span>
+                          <span className="hidden sm:inline text-slate-600 font-medium">{item.label}</span>
                         </div>
-                      ) : (
-                        <div className="flex items-center justify-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => handleIncrement('NOTE', item.value, -1)}
-                            className="w-6 h-6 flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-600 rounded text-xs font-bold"
-                          >
-                            -
-                          </button>
-                          <input
-                            type="number"
-                            min="0"
-                            step="1"
-                            value={count === 0 ? '' : count}
-                            onChange={(e) => handleCountChange('NOTE', item.value, e.target.value)}
-                            placeholder="0"
-                            className="w-16 px-2 py-1 bg-white border border-slate-300 rounded text-center text-xs font-mono font-bold text-slate-900 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handleIncrement('NOTE', item.value, 1)}
-                            className="w-6 h-6 flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-600 rounded text-xs font-bold"
-                          >
-                            +
-                          </button>
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900">
-                      ₹{total.toLocaleString('en-IN')}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                      </td>
+                      <td className="py-2 px-1.5 sm:px-3">
+                        {readOnly ? (
+                          <div className="text-center font-mono font-bold text-slate-900">
+                            {count}
+                          </div>
+                        ) : (
+                          <div className="flex items-center justify-center gap-1 sm:gap-1.5">
+                            <button
+                              type="button"
+                              aria-label={`Decrease ₹${item.value} notes`}
+                              onClick={() => handleIncrement('NOTE', item.value, -1)}
+                              className="w-10 h-10 sm:w-8 sm:h-8 flex items-center justify-center bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-700 rounded-lg text-sm font-bold transition-colors"
+                            >
+                              -
+                            </button>
+                            <input
+                              type="number"
+                              inputMode="numeric"
+                              min="0"
+                              step="1"
+                              value={count === 0 ? '' : count}
+                              onChange={(e) => handleCountChange('NOTE', item.value, e.target.value)}
+                              placeholder="0"
+                              className="w-14 sm:w-16 min-h-[40px] sm:min-h-[34px] px-1.5 py-1 bg-white border border-slate-300 rounded-lg text-center text-sm sm:text-xs font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#16865B]/30"
+                            />
+                            <button
+                              type="button"
+                              aria-label={`Increase ₹${item.value} notes`}
+                              onClick={() => handleIncrement('NOTE', item.value, 1)}
+                              className="w-10 h-10 sm:w-8 sm:h-8 flex items-center justify-center bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-700 rounded-lg text-sm font-bold transition-colors"
+                            >
+                              +
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-2.5 sm:px-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
+                        ₹{total.toLocaleString('en-IN')}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
 
         {/* 2. CURRENCY COINS TABLE */}
@@ -536,69 +541,74 @@ export const CashDenominationTable: React.FC<CashDenominationTableProps> = ({
             </span>
           </div>
 
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-slate-500 font-medium border-b border-slate-200">
-              <tr>
-                <th className="py-2.5 px-3">Denomination</th>
-                <th className="py-2.5 px-3 w-40 text-center">Number of Coins</th>
-                <th className="py-2.5 px-3 text-right">Total Amount</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-slate-700">
-              {coins.map((item) => {
-                const count = counts[`COIN_${item.value}`] || 0;
-                const total = count * item.value;
-                return (
-                  <tr key={`coin_${item.value}`} className="hover:bg-slate-50/70">
-                    <td className="py-2.5 px-3">
-                      <div className="flex items-center gap-2">
-                        <span className="px-2 py-0.5 bg-amber-100 text-amber-800 text-[11px] font-bold rounded-md font-mono">
-                          ₹{item.value}
-                        </span>
-                        <span className="text-slate-600 font-medium">{item.label}</span>
-                      </div>
-                    </td>
-                    <td className="py-2.5 px-3">
-                      {readOnly ? (
-                        <div className="text-center font-mono font-bold text-slate-900">
-                          {count}
+          <div className="overflow-x-auto scroll-touch">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-500 font-medium border-b border-slate-200">
+                <tr>
+                  <th className="py-2.5 px-2.5 sm:px-3">Denom</th>
+                  <th className="py-2.5 px-2 sm:px-3 text-center">Count</th>
+                  <th className="py-2.5 px-2.5 sm:px-3 text-right">Total</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-slate-700">
+                {coins.map((item) => {
+                  const count = counts[`COIN_${item.value}`] || 0;
+                  const total = count * item.value;
+                  return (
+                    <tr key={`coin_${item.value}`} className="hover:bg-slate-50/70">
+                      <td className="py-2.5 px-2.5 sm:px-3">
+                        <div className="flex items-center gap-1.5 sm:gap-2">
+                          <span className="px-2 py-0.5 bg-amber-100 text-[#C18428] text-[11px] font-bold rounded-md font-mono">
+                            ₹{item.value}
+                          </span>
+                          <span className="hidden sm:inline text-slate-600 font-medium">{item.label}</span>
                         </div>
-                      ) : (
-                        <div className="flex items-center justify-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => handleIncrement('COIN', item.value, -1)}
-                            className="w-6 h-6 flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-600 rounded text-xs font-bold"
-                          >
-                            -
-                          </button>
-                          <input
-                            type="number"
-                            min="0"
-                            step="1"
-                            value={count === 0 ? '' : count}
-                            onChange={(e) => handleCountChange('COIN', item.value, e.target.value)}
-                            placeholder="0"
-                            className="w-16 px-2 py-1 bg-white border border-slate-300 rounded text-center text-xs font-mono font-bold text-slate-900 focus:outline-none focus:ring-1 focus:ring-amber-500"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handleIncrement('COIN', item.value, 1)}
-                            className="w-6 h-6 flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-600 rounded text-xs font-bold"
-                          >
-                            +
-                          </button>
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900">
-                      ₹{total.toLocaleString('en-IN')}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                      </td>
+                      <td className="py-2 px-1.5 sm:px-3">
+                        {readOnly ? (
+                          <div className="text-center font-mono font-bold text-slate-900">
+                            {count}
+                          </div>
+                        ) : (
+                          <div className="flex items-center justify-center gap-1 sm:gap-1.5">
+                            <button
+                              type="button"
+                              aria-label={`Decrease ₹${item.value} coins`}
+                              onClick={() => handleIncrement('COIN', item.value, -1)}
+                              className="w-10 h-10 sm:w-8 sm:h-8 flex items-center justify-center bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-700 rounded-lg text-sm font-bold transition-colors"
+                            >
+                              -
+                            </button>
+                            <input
+                              type="number"
+                              inputMode="numeric"
+                              min="0"
+                              step="1"
+                              value={count === 0 ? '' : count}
+                              onChange={(e) => handleCountChange('COIN', item.value, e.target.value)}
+                              placeholder="0"
+                              className="w-14 sm:w-16 min-h-[40px] sm:min-h-[34px] px-1.5 py-1 bg-white border border-slate-300 rounded-lg text-center text-sm sm:text-xs font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#C18428]/30"
+                            />
+                            <button
+                              type="button"
+                              aria-label={`Increase ₹${item.value} coins`}
+                              onClick={() => handleIncrement('COIN', item.value, 1)}
+                              className="w-10 h-10 sm:w-8 sm:h-8 flex items-center justify-center bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-700 rounded-lg text-sm font-bold transition-colors"
+                            >
+                              +
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-2.5 sm:px-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
+                        ₹{total.toLocaleString('en-IN')}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
 
@@ -736,14 +746,14 @@ export const CashDenominationTable: React.FC<CashDenominationTableProps> = ({
                   />
                 </div>
 
-                <div className="flex items-center justify-end gap-2">
+                <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => handleManagerVerification('REJECTED')}
                     disabled={verifying}
-                    className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                    className="w-full sm:w-auto px-4 py-2.5 min-h-[44px] bg-[#DC4545] hover:bg-rose-700 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
                   >
-                    <ShieldAlert className="w-3.5 h-3.5" />
+                    <ShieldAlert className="w-4 h-4" />
                     <span>Reject Cash Reconciliation</span>
                   </button>
 
@@ -751,9 +761,9 @@ export const CashDenominationTable: React.FC<CashDenominationTableProps> = ({
                     type="button"
                     onClick={() => handleManagerVerification('VERIFIED')}
                     disabled={verifying}
-                    className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors disabled:opacity-50"
+                    className="w-full sm:w-auto px-5 py-2.5 min-h-[44px] bg-[#16865B] hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm transition-colors disabled:opacity-50"
                   >
-                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <ShieldCheck className="w-4 h-4" />
                     <span>Verify & Approve Cash Count</span>
                   </button>
                 </div>

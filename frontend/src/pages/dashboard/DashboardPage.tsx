@@ -18,6 +18,8 @@ import { DashboardStats, FuelPriceHistory } from '../../types/index.js';
 import { Badge } from '../../components/common/Badge.js';
 import { Modal } from '../../components/common/Modal.js';
 import { EmptyState } from '../../components/common/EmptyState.js';
+import { CardSkeleton } from '../../components/common/Skeleton.js';
+import { ResponsiveTable } from '../../components/common/ResponsiveTable.js';
 
 export const DashboardPage: React.FC = () => {
   const { user } = useAuth();
@@ -72,9 +74,8 @@ export const DashboardPage: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-64 text-slate-400 gap-2">
-        <RefreshCw className="w-5 h-5 animate-spin text-sky-600" />
-        <span className="text-xs font-medium">Fetching real-time station metrics...</span>
+      <div className="space-y-4">
+        <CardSkeleton count={4} />
       </div>
     );
   }
@@ -450,67 +451,131 @@ export const DashboardPage: React.FC = () => {
             No historical price changes recorded yet.
           </div>
         ) : (
-          <div className="overflow-x-auto mt-2">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-500 font-medium border-b border-slate-200/60">
-                <tr>
-                  <th className="py-2.5 px-3">Effective Date/Time</th>
-                  <th className="py-2.5 px-3">Fuel</th>
-                  <th className="py-2.5 px-3">Old Rate</th>
-                  <th className="py-2.5 px-3">New Rate</th>
-                  <th className="py-2.5 px-3">Variance</th>
-                  <th className="py-2.5 px-3">Updated By</th>
-                  <th className="py-2.5 px-3">Audit Reason</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-slate-700">
-                {stats.recentPriceChanges.map((log) => {
-                  const diff = Number(log.newPrice) - Number(log.oldPrice);
-                  return (
-                    <tr key={log.id} className="hover:bg-slate-50/50">
-                      <td className="py-2.5 px-3 font-mono text-[11px] text-slate-500">
-                        {new Date(log.effectiveTime).toLocaleString('en-IN', {
-                          timeZone: 'Asia/Kolkata',
-                          day: '2-digit',
-                          month: 'short',
-                          year: 'numeric',
-                          hour: '2-digit',
-                          minute: '2-digit'
-                        })}
-                      </td>
-                      <td className="py-2.5 px-3 font-semibold">
-                        <span className="flex items-center gap-1.5">
-                          <span
-                            className="w-2 h-2 rounded-full"
-                            style={{ backgroundColor: log.fuelType?.colorHex || '#0284c7' }}
-                          />
-                          {log.fuelType?.name}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3 font-mono">₹{Number(log.oldPrice).toFixed(2)}</td>
-                      <td className="py-2.5 px-3 font-mono font-bold text-slate-900">
-                        ₹{Number(log.newPrice).toFixed(2)}
-                      </td>
-                      <td className="py-2.5 px-3 font-mono">
+          <div className="mt-3">
+            <ResponsiveTable
+              data={stats.recentPriceChanges}
+              keyExtractor={(log) => log.id}
+              columns={[
+                {
+                  key: 'time',
+                  header: 'Effective Date/Time',
+                  render: (log) => (
+                    <span className="font-mono text-xs text-[#718096]">
+                      {new Date(log.effectiveTime).toLocaleString('en-IN', {
+                        timeZone: 'Asia/Kolkata',
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit'
+                      })}
+                    </span>
+                  )
+                },
+                {
+                  key: 'fuel',
+                  header: 'Fuel',
+                  render: (log) => (
+                    <span className="flex items-center gap-1.5 font-semibold">
+                      <span
+                        className="w-2 h-2 rounded-full"
+                        style={{ backgroundColor: log.fuelType?.colorHex || '#193653' }}
+                      />
+                      {log.fuelType?.name}
+                    </span>
+                  )
+                },
+                {
+                  key: 'oldPrice',
+                  header: 'Old Rate',
+                  render: (log) => <span className="font-mono">₹{Number(log.oldPrice).toFixed(2)}</span>
+                },
+                {
+                  key: 'newPrice',
+                  header: 'New Rate',
+                  render: (log) => (
+                    <span className="font-mono font-bold text-[#243447]">
+                      ₹{Number(log.newPrice).toFixed(2)}
+                    </span>
+                  )
+                },
+                {
+                  key: 'variance',
+                  header: 'Variance',
+                  render: (log) => {
+                    const diff = Number(log.newPrice) - Number(log.oldPrice);
+                    return (
+                      <span
+                        className={`inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-mono font-semibold ${
+                          diff > 0
+                            ? 'bg-rose-50 text-[#DC4545]'
+                            : diff < 0
+                            ? 'bg-emerald-50 text-[#16865B]'
+                            : 'bg-slate-100 text-[#718096]'
+                        }`}
+                      >
+                        {diff > 0 ? `+₹${diff.toFixed(2)}` : diff < 0 ? `-₹${Math.abs(diff).toFixed(2)}` : '₹0.00'}
+                      </span>
+                    );
+                  }
+                },
+                {
+                  key: 'updatedBy',
+                  header: 'Updated By',
+                  hideOnTablet: true,
+                  render: (log) => <span>{log.updatedBy?.fullName || 'Administrator'}</span>
+                },
+                {
+                  key: 'reason',
+                  header: 'Audit Reason',
+                  hideOnTablet: true,
+                  render: (log) => (
+                    <span className="text-[#718096] truncate max-w-xs block">{log.reason || 'N/A'}</span>
+                  )
+                }
+              ]}
+              renderMobileCard={(log) => {
+                const diff = Number(log.newPrice) - Number(log.oldPrice);
+                return (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5 text-sm font-bold text-[#243447]">
                         <span
-                          className={`inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-semibold ${
-                            diff > 0
-                              ? 'bg-rose-50 text-rose-700'
-                              : diff < 0
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : 'bg-slate-100 text-slate-600'
-                          }`}
-                        >
-                          {diff > 0 ? `+₹${diff.toFixed(2)}` : diff < 0 ? `-₹${Math.abs(diff).toFixed(2)}` : '₹0.00'}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3">{log.updatedBy?.fullName || 'Administrator'}</td>
-                      <td className="py-2.5 px-3 text-slate-500 truncate max-w-xs">{log.reason || 'N/A'}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                          className="w-2.5 h-2.5 rounded-full"
+                          style={{ backgroundColor: log.fuelType?.colorHex || '#193653' }}
+                        />
+                        {log.fuelType?.name}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded text-xs font-mono font-semibold ${
+                          diff > 0
+                            ? 'bg-rose-50 text-[#DC4545]'
+                            : diff < 0
+                            ? 'bg-emerald-50 text-[#16865B]'
+                            : 'bg-slate-100 text-[#718096]'
+                        }`}
+                      >
+                        {diff > 0 ? `+₹${diff.toFixed(2)}` : diff < 0 ? `-₹${Math.abs(diff).toFixed(2)}` : '₹0.00'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-[#718096]">
+                        Old: <span className="font-mono">₹{Number(log.oldPrice).toFixed(2)}</span>
+                      </span>
+                      <span className="font-bold text-[#243447]">
+                        New: <span className="font-mono">₹{Number(log.newPrice).toFixed(2)}</span>
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-[#718096] pt-1 border-t border-[#E3E8EF]">
+                      <span>{log.updatedBy?.fullName || 'Administrator'}</span>
+                      <span className="font-mono">
+                        {new Date(log.effectiveTime).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })}
+                      </span>
+                    </div>
+                  </div>
+                );
+              }}
+            />
           </div>
         )}
       </div>
@@ -541,12 +606,13 @@ export const DashboardPage: React.FC = () => {
             </label>
             <input
               type="number"
+              inputMode="decimal"
               step="0.01"
               required
               value={newPrice}
               onChange={(e) => setNewPrice(e.target.value)}
               placeholder="e.g. 105.50"
-              className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-600"
+              className="w-full px-3 py-2.5 min-h-[44px] bg-white border border-[#E3E8EF] rounded-lg text-base sm:text-sm font-mono font-bold text-[#243447] focus:outline-none focus:ring-2 focus:ring-[#315B80]/25 focus:border-[#193653]"
             />
           </div>
 

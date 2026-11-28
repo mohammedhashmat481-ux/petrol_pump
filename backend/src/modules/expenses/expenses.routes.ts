@@ -6,6 +6,7 @@ import { NotFoundError } from '../../core/errors.js';
 import { authMiddleware } from '../../middlewares/auth.middleware.js';
 import { requireRole } from '../../middlewares/rbac.middleware.js';
 import { validate } from '../../middlewares/validate.middleware.js';
+import { parsePagination } from '../../core/pagination.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -39,19 +40,29 @@ const approveExpenseSchema = z.object({
 router.get('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { shiftSessionId, category, status } = req.query;
+    const { skip, take, startDate, endDate } = parsePagination(req, 50, 200);
 
     const expenses = await prisma.expense.findMany({
       where: {
         ...(shiftSessionId ? { shiftSessionId: String(shiftSessionId) } : {}),
         ...(category ? { category: category as any } : {}),
-        ...(status ? { status: status as any } : {})
+        ...(status ? { status: status as any } : {}),
+        ...(startDate || endDate
+          ? {
+              createdAt: {
+                ...(startDate ? { gte: startDate } : {}),
+                ...(endDate ? { lte: endDate } : {})
+              }
+            }
+          : {})
       },
       include: {
         recordedBy: { select: { id: true, fullName: true, role: true } },
         approvedBy: { select: { id: true, fullName: true } }
       },
       orderBy: { createdAt: 'desc' },
-      take: 100
+      skip,
+      take
     });
 
     return sendSuccess(res, expenses, 'Expenses retrieved');

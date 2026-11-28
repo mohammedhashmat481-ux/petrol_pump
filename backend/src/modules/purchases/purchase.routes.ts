@@ -6,6 +6,7 @@ import { NotFoundError, ValidationError, ConflictError } from '../../core/errors
 import { authMiddleware } from '../../middlewares/auth.middleware.js';
 import { requireRole } from '../../middlewares/rbac.middleware.js';
 import { validate } from '../../middlewares/validate.middleware.js';
+import { parsePagination } from '../../core/pagination.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -61,9 +62,13 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
       if (toDate) where.purchaseDate.lte = new Date(toDate as string);
     }
 
+    const { skip, take } = parsePagination(req, 50, 200);
+
     const purchases = await prisma.purchaseOrder.findMany({
       where,
       orderBy: { purchaseDate: 'desc' },
+      skip,
+      take,
       include: {
         supplier: true,
         createdBy: { select: { id: true, fullName: true, role: true } },

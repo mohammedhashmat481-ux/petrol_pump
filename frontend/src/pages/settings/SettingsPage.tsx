@@ -286,7 +286,7 @@ export const SettingsPage: React.FC = () => {
           </div>
 
           {/* Operational Localization */}
-          <div className="pt-4 border-t border-slate-100 grid grid-cols-2 gap-4">
+          <div className="pt-4 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <span className="block text-xs font-semibold text-slate-700 mb-1">
                 Accounting Currency

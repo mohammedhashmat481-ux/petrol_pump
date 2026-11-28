@@ -864,7 +864,7 @@ export const StockPage: React.FC = () => {
         title="Record Daily Tank DIP Measurement"
       >
         <form onSubmit={handleRecordDip} className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Select Fuel Tank *
@@ -897,7 +897,7 @@ export const StockPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 DIP Level (mm) *
@@ -1092,7 +1092,7 @@ export const StockPage: React.FC = () => {
             </select>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Adjustment Type *

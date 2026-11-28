@@ -16,6 +16,9 @@ import stockRouter from '../modules/stock/stock.routes.js';
 import reportsRouter from '../modules/reports/reports.routes.js';
 import { discrepancyRouter } from '../modules/discrepancies/discrepancy.routes.js';
 import { ownerSummaryRouter } from '../modules/owner-summary/owner-summary.routes.js';
+import { jobQueue } from '../core/jobQueue.js';
+import { authMiddleware } from '../middlewares/auth.middleware.js';
+import { requireRole } from '../middlewares/rbac.middleware.js';
 
 const apiV1Router = Router();
 
@@ -36,6 +39,11 @@ apiV1Router.use('/reports', reportsRouter);
 apiV1Router.use('/dashboard', dashboardRouter);
 apiV1Router.use('/discrepancies', discrepancyRouter);
 apiV1Router.use('/owner-summary', ownerSummaryRouter);
+
+// Background job queue status (Owner / Manager)
+apiV1Router.get('/jobs', authMiddleware, requireRole('OWNER', 'MANAGER'), (_req, res) => {
+  res.json({ success: true, data: jobQueue.getStatus() });
+});
 
 // Health check
 apiV1Router.get('/health', (_req, res) => {

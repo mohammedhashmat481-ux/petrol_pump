@@ -16,6 +16,8 @@ import { AuditLogEntry, AuditLogResponse } from '../../types/index.js';
 import { Badge } from '../../components/common/Badge.js';
 import { Modal } from '../../components/common/Modal.js';
 import { EmptyState } from '../../components/common/EmptyState.js';
+import { ResponsiveTable } from '../../components/common/ResponsiveTable.js';
+import { Pagination } from '../../components/common/Pagination.js';
 
 export const HistoryPage: React.FC = () => {
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
@@ -162,103 +164,137 @@ export const HistoryPage: React.FC = () => {
       )}
 
       {/* Audit Log Table */}
-      <div className="bg-white border border-slate-200/80 rounded-xl overflow-hidden shadow-xs">
+      <div className="space-y-0">
         {logs.length === 0 ? (
-          <EmptyState
-            icon={History}
-            title="No audit events matched"
-            description="Try clearing your search query or changing entity and action filters."
-          />
+          <div className="bg-white border border-[#E3E8EF] rounded-xl overflow-hidden shadow-xs">
+            <EmptyState
+              icon={History}
+              title="No audit events matched"
+              description="Try clearing your search query or changing entity and action filters."
+            />
+          </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50/75 border-b border-slate-100 text-slate-500 font-semibold uppercase text-[10px] tracking-wider">
-                <tr>
-                  <th className="py-2.5 px-3">Timestamp (IST)</th>
-                  <th className="py-2.5 px-3">Actor / User</th>
-                  <th className="py-2.5 px-3">Role</th>
-                  <th className="py-2.5 px-3">Target Entity</th>
-                  <th className="py-2.5 px-3">Action Performed</th>
-                  <th className="py-2.5 px-3">IP Address</th>
-                  <th className="py-2.5 px-3 text-right">Details</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-slate-700">
-                {logs.map((log) => (
-                  <tr key={log.id} className="hover:bg-slate-50/50">
-                    <td className="py-2.5 px-3 font-mono text-[11px] text-slate-500 whitespace-nowrap">
+          <ResponsiveTable
+            data={logs}
+            keyExtractor={(log) => log.id}
+            columns={[
+              {
+                key: 'timestamp',
+                header: 'Timestamp (IST)',
+                render: (log) => (
+                  <span className="font-mono text-[11px] text-[#718096] whitespace-nowrap">
+                    {new Date(log.createdAt).toLocaleString('en-IN', {
+                      timeZone: 'Asia/Kolkata',
+                      day: '2-digit',
+                      month: 'short',
+                      year: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      second: '2-digit'
+                    })}
+                  </span>
+                )
+              },
+              {
+                key: 'user',
+                header: 'Actor / User',
+                render: (log) => (
+                  <span className="font-semibold text-[#243447]">
+                    {log.user?.fullName || 'System Automated'}
+                  </span>
+                )
+              },
+              {
+                key: 'role',
+                header: 'Role',
+                hideOnTablet: true,
+                render: (log) => (
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-[#243447]">
+                    {log.user?.role || 'SYSTEM'}
+                  </span>
+                )
+              },
+              {
+                key: 'entity',
+                header: 'Target Entity',
+                render: (log) => <span className="font-mono text-xs text-[#243447]">{log.entityName}</span>
+              },
+              {
+                key: 'action',
+                header: 'Action',
+                render: (log) => (
+                  <span className="font-bold text-[#193653] bg-[#eef3f8] px-2 py-0.5 rounded text-[10px]">
+                    {log.action}
+                  </span>
+                )
+              },
+              {
+                key: 'ip',
+                header: 'IP Address',
+                hideOnTablet: true,
+                render: (log) => (
+                  <span className="font-mono text-[11px] text-[#718096]">{log.ipAddress || '127.0.0.1'}</span>
+                )
+              },
+              {
+                key: 'details',
+                header: 'Details',
+                align: 'right',
+                render: (log) => (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedLog(log)}
+                    className="px-3 py-1.5 text-xs font-semibold text-[#193653] bg-[#eef3f8] hover:bg-[#d5e1ed] rounded-lg border border-[#d5e1ed] transition-colors"
+                  >
+                    Inspect
+                  </button>
+                )
+              }
+            ]}
+            renderMobileCard={(log) => (
+              <div className="space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-bold text-[#243447]">
+                      {log.user?.fullName || 'System Automated'}
+                    </div>
+                    <div className="text-[11px] font-mono text-[#718096] mt-0.5">
                       {new Date(log.createdAt).toLocaleString('en-IN', {
                         timeZone: 'Asia/Kolkata',
                         day: '2-digit',
                         month: 'short',
-                        year: 'numeric',
                         hour: '2-digit',
-                        minute: '2-digit',
-                        second: '2-digit'
+                        minute: '2-digit'
                       })}
-                    </td>
-
-                    <td className="py-2.5 px-3 font-semibold text-slate-900">
-                      {log.user?.fullName || 'System Automated'}
-                    </td>
-
-                    <td className="py-2.5 px-3">
-                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
-                        {log.user?.role || 'SYSTEM'}
-                      </span>
-                    </td>
-
-                    <td className="py-2.5 px-3 font-mono text-slate-800">
-                      {log.entityName}
-                    </td>
-
-                    <td className="py-2.5 px-3">
-                      <span className="font-bold text-sky-700 bg-sky-50 px-2 py-0.5 rounded text-[10px]">
-                        {log.action}
-                      </span>
-                    </td>
-
-                    <td className="py-2.5 px-3 font-mono text-[11px] text-slate-400">
-                      {log.ipAddress || '127.0.0.1'}
-                    </td>
-
-                    <td className="py-2.5 px-3 text-right">
-                      <button
-                        onClick={() => setSelectedLog(log)}
-                        className="px-2.5 py-1 text-[11px] font-semibold text-sky-700 bg-sky-50 hover:bg-sky-100 rounded-md border border-sky-200 transition-colors"
-                      >
-                        Inspect
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                    </div>
+                  </div>
+                  <span className="font-bold text-[#193653] bg-[#eef3f8] px-2 py-0.5 rounded text-[10px] shrink-0">
+                    {log.action}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between pt-2 border-t border-[#E3E8EF]">
+                  <span className="font-mono text-xs text-[#718096]">{log.entityName}</span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedLog(log)}
+                    className="px-3 py-2 min-h-[40px] text-xs font-semibold text-[#193653] bg-[#eef3f8] hover:bg-[#d5e1ed] rounded-lg border border-[#d5e1ed]"
+                  >
+                    Inspect Details
+                  </button>
+                </div>
+              </div>
+            )}
+          />
         )}
 
-        {/* Pagination footer */}
-        {totalPages > 1 && (
-          <div className="p-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-            <span>
-              Showing page {page} of {totalPages} ({totalCount} total entries)
-            </span>
-            <div className="flex gap-2">
-              <button
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                disabled={page <= 1}
-                className="px-3 py-1 border rounded disabled:opacity-40"
-              >
-                Previous
-              </button>
-              <button
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                disabled={page >= totalPages}
-                className="px-3 py-1 border rounded disabled:opacity-40"
-              >
-                Next
-              </button>
-            </div>
+        {totalCount > 0 && (
+          <div className="rounded-b-xl overflow-hidden border border-t-0 border-[#E3E8EF]">
+            <Pagination
+              page={page}
+              pageSize={50}
+              total={totalCount}
+              onPageChange={(p) => setPage(p)}
+            />
           </div>
         )}
       </div>

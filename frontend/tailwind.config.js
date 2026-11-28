@@ -6,27 +6,50 @@ export default {
   ],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ['Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'Roboto', 'sans-serif'],
+      },
       colors: {
+        navy: {
+          DEFAULT: '#193653',
+          50: '#eef3f8',
+          100: '#d5e1ed',
+          200: '#abc3db',
+          300: '#7aa0c4',
+          400: '#4f7ca8',
+          500: '#315B80',
+          600: '#274b6b',
+          700: '#193653',
+          800: '#132a42',
+          900: '#0d1d2e',
+        },
         primary: {
-          50: '#f0f9ff',
-          100: '#e0f2fe',
-          500: '#0284c7',
-          600: '#0369a1',
-          700: '#075985',
+          50: '#eef3f8',
+          100: '#d5e1ed',
+          500: '#315B80',
+          600: '#193653',
+          700: '#132a42',
         },
         petrol: {
           50: '#ecfdf5',
           100: '#d1fae5',
-          500: '#10b981',
-          600: '#059669',
-          700: '#047857',
+          500: '#16865B',
+          600: '#16865B',
+          700: '#116b48',
         },
         diesel: {
           50: '#fefce8',
-          100: '#fef9c3',
-          500: '#eab308',
-          600: '#ca8a04',
-          700: '#a16207',
+          100: '#fef3c7',
+          500: '#C18428',
+          600: '#C18428',
+          700: '#9a681e',
+        },
+        surface: {
+          bg: '#F5F7FA',
+          card: '#FFFFFF',
+          border: '#E3E8EF',
+          ink: '#243447',
+          muted: '#718096',
         }
       }
     },

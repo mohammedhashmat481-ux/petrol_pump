@@ -813,7 +813,7 @@ export const DiscrepanciesPage: React.FC = () => {
         subtitle="Fine-tune tolerance parameters, high-volume limits, and cash variance triggers"
       >
         <form onSubmit={handleSaveThresholds} className="space-y-4 text-xs">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block font-semibold text-slate-700 mb-1">
                 Max Testing Liters / Shift (L) *
@@ -853,7 +853,7 @@ export const DiscrepanciesPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block font-semibold text-slate-700 mb-1">
                 Cash Variance Warning Trigger (₹) *
@@ -893,7 +893,7 @@ export const DiscrepanciesPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block font-semibold text-slate-700 mb-1">
                 Underground Tank DIP Tolerance (L) *
@@ -933,7 +933,7 @@ export const DiscrepanciesPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block font-semibold text-slate-700 mb-1">
                 Shift Overdue Grace Duration (Hours) *

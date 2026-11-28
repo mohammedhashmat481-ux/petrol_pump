@@ -341,7 +341,7 @@ export const CreditPage: React.FC = () => {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Contact Person *
@@ -370,7 +370,7 @@ export const CreditPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 GSTIN Number (Optional)
@@ -439,7 +439,7 @@ export const CreditPage: React.FC = () => {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Driver Name
@@ -494,7 +494,7 @@ export const CreditPage: React.FC = () => {
         maxWidth="xl"
       >
         <div className="space-y-4">
-          <div className="max-h-72 overflow-y-auto border border-slate-200 rounded-xl">
+          <div className="max-h-72 overflow-y-auto overflow-x-auto scroll-touch border border-[#E3E8EF] rounded-xl">
             <table className="w-full text-left text-xs font-mono">
               <thead className="bg-slate-50 text-slate-500 font-sans font-medium border-b border-slate-200 sticky top-0">
                 <tr>
@@ -572,7 +572,7 @@ export const CreditPage: React.FC = () => {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Payment Channel *

@@ -2,6 +2,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import { ownerSummaryService } from './owner-summary.service.js';
 import { sendSuccess } from '../../core/response.js';
+import { jobQueue } from '../../core/jobQueue.js';
 import { authMiddleware } from '../../middlewares/auth.middleware.js';
 import { requireRole } from '../../middlewares/rbac.middleware.js';
 import { validate } from '../../middlewares/validate.middleware.js';
@@ -47,6 +48,27 @@ router.put(
     try {
       const updated = await ownerSummaryService.updateConfig(req.body);
       return sendSuccess(res, updated, 'Owner summary configuration updated');
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// POST /api/v1/owner-summary/rebuild-async - Enqueue idempotent background summary rebuild
+router.post(
+  '/rebuild-async',
+  requireRole('OWNER', 'MANAGER'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const dateStr = req.body?.date ? String(req.body.date) : new Date().toISOString().split('T')[0];
+      const job = jobQueue.enqueue(
+        `owner-summary:${dateStr}`,
+        `Rebuild Owner Daily Summary (${dateStr})`,
+        async () => {
+          await ownerSummaryService.getSummary(dateStr);
+        }
+      );
+      return sendSuccess(res, job, 'Summary rebuild enqueued in background', 202);
     } catch (error) {
       next(error);
     }

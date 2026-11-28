@@ -175,7 +175,7 @@ export const OwnerSummaryPage: React.FC = () => {
                 <Briefcase className="w-5 h-5" />
               </div>
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <h1 className="text-xl font-black text-slate-900 tracking-tight">
                     Daily Owner Business Summary
                   </h1>

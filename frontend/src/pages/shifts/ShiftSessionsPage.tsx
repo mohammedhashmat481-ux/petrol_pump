@@ -16,6 +16,7 @@ import { Badge } from '../../components/common/Badge.js';
 import { Modal } from '../../components/common/Modal.js';
 import { EmptyState } from '../../components/common/EmptyState.js';
 import { CashDenominationTable } from '../../components/sales/CashDenominationTable.js';
+import { ResponsiveTable } from '../../components/common/ResponsiveTable.js';
 
 export const ShiftSessionsPage: React.FC = () => {
   const [sessions, setSessions] = useState<ShiftSession[]>([]);
@@ -163,87 +164,149 @@ export const ShiftSessionsPage: React.FC = () => {
           description="Shift sessions will appear here as soon as workers start or submit forecourt operations."
         />
       ) : (
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-500 font-medium border-b border-slate-200">
-                <tr>
-                  <th className="py-3 px-4">Shift Date & Time</th>
-                  <th className="py-3 px-4">Shift Name</th>
-                  <th className="py-3 px-4">Operator In Charge</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4">Gross Revenue</th>
-                  <th className="py-3 px-4">Cash Variance</th>
-                  <th className="py-3 px-4 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-slate-700">
-                {sessions.map((s) => (
-                  <tr key={s.id} className="hover:bg-slate-50/50">
-                    <td className="py-3 px-4 font-mono text-[11px] text-slate-500">
-                      {new Date(s.shiftDate).toLocaleDateString('en-IN', {
-                        timeZone: 'Asia/Kolkata',
-                        day: '2-digit',
-                        month: 'short',
-                        year: 'numeric'
-                      })}
-                    </td>
-                    <td className="py-3 px-4 font-semibold text-slate-800">
-                      {s.shiftMaster?.name}
-                    </td>
-                    <td className="py-3 px-4 text-slate-600">
-                      {s.openedBy?.fullName}
-                    </td>
-                    <td className="py-3 px-4">
-                      <Badge
-                        variant={
-                          s.status === 'CLOSED'
-                            ? 'neutral'
-                            : s.status === 'APPROVED'
-                            ? 'success'
-                            : s.status === 'SUBMITTED' || s.status === 'UNDER_VERIFICATION'
-                            ? 'info'
-                            : s.status === 'REJECTED'
-                            ? 'danger'
-                            : 'warning'
-                        }
-                      >
-                        {s.status}
-                      </Badge>
-                    </td>
-                    <td className="py-3 px-4 font-mono font-bold text-slate-900">
-                      ₹{Number(s.settlement?.grossRevenue || 0).toFixed(2)}
-                    </td>
-                    <td className="py-3 px-4 font-mono">
-                      {s.settlement ? (
-                        <span
-                          className={`font-bold ${
-                            Number(s.settlement.varianceAmount) >= 0 ? 'text-emerald-700' : 'text-rose-700'
-                          }`}
-                        >
-                          {Number(s.settlement.varianceAmount) >= 0
-                            ? `+₹${Number(s.settlement.varianceAmount).toFixed(2)}`
-                            : `₹${Number(s.settlement.varianceAmount).toFixed(2)}`}
-                        </span>
-                      ) : (
-                        <span className="text-slate-400">Pending</span>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      <button
-                        onClick={() => openSessionDetail(s.id)}
-                        className="px-2.5 py-1 text-xs font-semibold text-sky-600 bg-sky-50 hover:bg-sky-100 rounded-lg border border-sky-200 inline-flex items-center gap-1"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>Inspect & Settle</span>
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <ResponsiveTable
+          data={sessions}
+          keyExtractor={(s) => s.id}
+          columns={[
+            {
+              key: 'date',
+              header: 'Shift Date',
+              render: (s) => (
+                <span className="font-mono text-xs text-[#718096]">
+                  {new Date(s.shiftDate).toLocaleDateString('en-IN', {
+                    timeZone: 'Asia/Kolkata',
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric'
+                  })}
+                </span>
+              )
+            },
+            {
+              key: 'shift',
+              header: 'Shift Name',
+              render: (s) => <span className="font-semibold text-[#243447]">{s.shiftMaster?.name}</span>
+            },
+            {
+              key: 'operator',
+              header: 'Operator',
+              hideOnTablet: true,
+              render: (s) => <span className="text-[#718096]">{s.openedBy?.fullName}</span>
+            },
+            {
+              key: 'status',
+              header: 'Status',
+              render: (s) => (
+                <Badge
+                  variant={
+                    s.status === 'CLOSED'
+                      ? 'neutral'
+                      : s.status === 'APPROVED'
+                      ? 'success'
+                      : s.status === 'SUBMITTED' || s.status === 'UNDER_VERIFICATION'
+                      ? 'info'
+                      : s.status === 'REJECTED'
+                      ? 'danger'
+                      : 'warning'
+                  }
+                >
+                  {s.status}
+                </Badge>
+              )
+            },
+            {
+              key: 'revenue',
+              header: 'Gross Revenue',
+              render: (s) => (
+                <span className="font-mono font-bold text-[#243447]">
+                  ₹{Number(s.settlement?.grossRevenue || 0).toFixed(2)}
+                </span>
+              )
+            },
+            {
+              key: 'variance',
+              header: 'Cash Variance',
+              render: (s) =>
+                s.settlement ? (
+                  <span
+                    className={`font-mono font-bold ${
+                      Number(s.settlement.varianceAmount) >= 0 ? 'text-[#16865B]' : 'text-[#DC4545]'
+                    }`}
+                  >
+                    {Number(s.settlement.varianceAmount) >= 0
+                      ? `+₹${Number(s.settlement.varianceAmount).toFixed(2)}`
+                      : `₹${Number(s.settlement.varianceAmount).toFixed(2)}`}
+                  </span>
+                ) : (
+                  <span className="text-[#718096]">Pending</span>
+                )
+            },
+            {
+              key: 'action',
+              header: 'Action',
+              align: 'right',
+              render: (s) => (
+                <button
+                  type="button"
+                  onClick={() => openSessionDetail(s.id)}
+                  className="px-3 py-1.5 text-xs font-semibold text-[#193653] bg-[#eef3f8] hover:bg-[#d5e1ed] rounded-lg border border-[#d5e1ed] inline-flex items-center gap-1"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>Inspect & Settle</span>
+                </button>
+              )
+            }
+          ]}
+          renderMobileCard={(s) => (
+            <div className="space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="text-sm font-bold text-[#243447]">{s.shiftMaster?.name}</div>
+                  <div className="text-xs font-mono text-[#718096]">
+                    {new Date(s.shiftDate).toLocaleDateString('en-IN', {
+                      timeZone: 'Asia/Kolkata',
+                      day: '2-digit',
+                      month: 'short',
+                      year: 'numeric'
+                    })}{' '}
+                    • {s.openedBy?.fullName}
+                  </div>
+                </div>
+                <Badge
+                  variant={
+                    s.status === 'CLOSED'
+                      ? 'neutral'
+                      : s.status === 'APPROVED'
+                      ? 'success'
+                      : s.status === 'SUBMITTED' || s.status === 'UNDER_VERIFICATION'
+                      ? 'info'
+                      : s.status === 'REJECTED'
+                      ? 'danger'
+                      : 'warning'
+                  }
+                >
+                  {s.status}
+                </Badge>
+              </div>
+              <div className="flex items-center justify-between text-xs pt-2 border-t border-[#E3E8EF]">
+                <div>
+                  <span className="text-[#718096]">Revenue: </span>
+                  <strong className="font-mono text-[#243447]">
+                    ₹{Number(s.settlement?.grossRevenue || 0).toFixed(2)}
+                  </strong>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => openSessionDetail(s.id)}
+                  className="px-3 py-2 min-h-[40px] text-xs font-semibold text-[#193653] bg-[#eef3f8] hover:bg-[#d5e1ed] rounded-lg border border-[#d5e1ed] inline-flex items-center gap-1.5"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>Inspect</span>
+                </button>
+              </div>
+            </div>
+          )}
+        />
       )}
 
       {/* DETAILED INSPECTION MODAL */}

@@ -673,6 +673,7 @@ export const DailySalesPage: React.FC = () => {
                       <div className="relative">
                         <input
                           type="number"
+                          inputMode="decimal"
                           step="0.001"
                           required
                           value={openingInputs[nozzle.nozzleId] || ''}
@@ -876,13 +877,14 @@ export const DailySalesPage: React.FC = () => {
                     </div>
 
                     {/* Inputs */}
-                    <div className="mt-4 grid grid-cols-2 gap-3">
+                    <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block text-[11px] font-bold text-slate-700 mb-1">
                           Closing Meter (Liters) *
                         </label>
                         <input
                           type="number"
+                          inputMode="decimal"
                           step="0.001"
                           disabled={!isStarted}
                           value={input.closing}
@@ -892,7 +894,7 @@ export const DailySalesPage: React.FC = () => {
                               [nozzle.nozzleId]: { ...input, closing: e.target.value }
                             })
                           }
-                          className="w-full text-base font-mono font-bold text-slate-900 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-600 focus:bg-white"
+                          className="w-full min-h-[46px] text-base font-mono font-bold text-slate-900 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-[#315B80]/25 focus:border-[#193653] focus:bg-white"
                         />
                       </div>
 
@@ -902,6 +904,7 @@ export const DailySalesPage: React.FC = () => {
                         </label>
                         <input
                           type="number"
+                          inputMode="decimal"
                           step="0.001"
                           disabled={!isStarted}
                           value={input.testing}
@@ -911,7 +914,7 @@ export const DailySalesPage: React.FC = () => {
                               [nozzle.nozzleId]: { ...input, testing: e.target.value }
                             })
                           }
-                          className="w-full text-base font-mono font-bold text-slate-900 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-sky-500/20 focus:border-sky-600 focus:bg-white"
+                          className="w-full min-h-[46px] text-base font-mono font-bold text-slate-900 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-[#315B80]/25 focus:border-[#193653] focus:bg-white"
                         />
                       </div>
                     </div>
@@ -1313,7 +1316,7 @@ export const DailySalesPage: React.FC = () => {
             </select>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Fleet Vehicle Registration
@@ -1352,7 +1355,7 @@ export const DailySalesPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Quantity (Liters) *

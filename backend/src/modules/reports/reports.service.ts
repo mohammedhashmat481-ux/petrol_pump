@@ -78,62 +78,61 @@ export async function getDailySalesReport(
     where.nozzle = { ...(where.nozzle || {}), fuelTypeId: filters.fuelTypeId };
   }
 
-  const readings = await prisma.nozzleShiftReading.findMany({
-    where,
-    orderBy: [{ shiftSession: { shiftDate: 'desc' } }, { nozzle: { nozzleNumber: 'asc' } }],
-    include: {
-      shiftSession: {
-        include: {
-          shiftMaster: true,
-          openedBy: { select: { id: true, fullName: true } }
-        }
-      },
-      attendant: { select: { id: true, fullName: true } },
-      nozzle: {
-        include: {
-          dispenser: true,
-          fuelType: true
+  const [aggregates, readings] = await Promise.all([
+    prisma.nozzleShiftReading.aggregate({
+      where,
+      _sum: {
+        testingLiters: true,
+        meterDifference: true,
+        netDispensedLiters: true,
+        grossAmount: true
+      }
+    }),
+    prisma.nozzleShiftReading.findMany({
+      where,
+      take: 1000,
+      orderBy: [{ shiftSession: { shiftDate: 'desc' } }, { nozzle: { nozzleNumber: 'asc' } }],
+      include: {
+        shiftSession: {
+          include: {
+            shiftMaster: true,
+            openedBy: { select: { id: true, fullName: true } }
+          }
+        },
+        attendant: { select: { id: true, fullName: true } },
+        nozzle: {
+          include: {
+            dispenser: true,
+            fuelType: true
+          }
         }
       }
-    }
-  });
+    })
+  ]);
 
-  let totalTestingLiters = 0;
-  let totalMeterDifference = 0;
-  let totalNetLitresSold = 0;
-  let totalSalesAmount = 0;
+  const totalTestingLiters = Number(aggregates._sum.testingLiters || 0);
+  const totalMeterDifference = Number(aggregates._sum.meterDifference || 0);
+  const totalNetLitresSold = Number(aggregates._sum.netDispensedLiters || 0);
+  const totalSalesAmount = Number(aggregates._sum.grossAmount || 0);
 
-  const records = readings.map((r) => {
-    const testing = Number(r.testingLiters);
-    const diff = Number(r.meterDifference);
-    const net = Number(r.netDispensedLiters);
-    const rate = Number(r.pricePerLiter);
-    const amount = Number(r.grossAmount);
-
-    totalTestingLiters += testing;
-    totalMeterDifference += diff;
-    totalNetLitresSold += net;
-    totalSalesAmount += amount;
-
-    return {
-      id: r.id,
-      date: r.shiftSession.shiftDate,
-      shiftName: r.shiftSession.shiftMaster.name,
-      sessionStatus: r.shiftSession.status,
-      employeeName: r.attendant?.fullName || r.shiftSession.openedBy.fullName,
-      machineNumber: r.nozzle.dispenser.machineNumber,
-      nozzleNumber: r.nozzle.nozzleNumber,
-      fuelType: r.nozzle.fuelType.name,
-      fuelCode: r.nozzle.fuelType.code,
-      openingReading: Number(r.openingMeter),
-      closingReading: Number(r.closingMeter),
-      meterDifference: diff,
-      testingLiters: testing,
-      netLitresSold: net,
-      fuelRate: rate,
-      salesAmount: amount
-    };
-  });
+  const records = readings.map((r) => ({
+    id: r.id,
+    date: r.shiftSession.shiftDate,
+    shiftName: r.shiftSession.shiftMaster.name,
+    sessionStatus: r.shiftSession.status,
+    employeeName: r.attendant?.fullName || r.shiftSession.openedBy.fullName,
+    machineNumber: r.nozzle.dispenser.machineNumber,
+    nozzleNumber: r.nozzle.nozzleNumber,
+    fuelType: r.nozzle.fuelType.name,
+    fuelCode: r.nozzle.fuelType.code,
+    openingReading: Number(r.openingMeter),
+    closingReading: Number(r.closingMeter),
+    meterDifference: Number(r.meterDifference),
+    testingLiters: Number(r.testingLiters),
+    netLitresSold: Number(r.netDispensedLiters),
+    fuelRate: Number(r.pricePerLiter),
+    salesAmount: Number(r.grossAmount)
+  }));
 
   return {
     dateRange,

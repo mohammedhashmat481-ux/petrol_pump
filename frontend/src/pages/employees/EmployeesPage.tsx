@@ -5,6 +5,7 @@ import { User, UserRole, EmployeeDesignation } from '../../types/index.js';
 import { Badge } from '../../components/common/Badge.js';
 import { Modal } from '../../components/common/Modal.js';
 import { EmptyState } from '../../components/common/EmptyState.js';
+import { ResponsiveTable } from '../../components/common/ResponsiveTable.js';
 
 export const EmployeesPage: React.FC = () => {
   const [employees, setEmployees] = useState<User[]>([]);
@@ -176,123 +177,186 @@ export const EmployeesPage: React.FC = () => {
           onAction={openAddUserModal}
         />
       ) : (
-        <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-500 font-medium border-b border-slate-200">
-                <tr>
-                  <th className="py-3 px-4">Employee Name</th>
-                  <th className="py-3 px-4">Contact (Phone / Email)</th>
-                  <th className="py-3 px-4">System Role</th>
-                  <th className="py-3 px-4">Designation</th>
-                  <th className="py-3 px-4">Shift Assignment</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-slate-700">
-                {employees.map((emp) => (
-                  <tr key={emp.id} className="hover:bg-slate-50/50">
-                    <td className="py-3 px-4">
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-8 h-8 rounded-full bg-slate-100 text-slate-700 font-bold flex items-center justify-center shrink-0 border border-slate-200">
-                          {emp.fullName.charAt(0)}
-                        </div>
-                        <div>
-                          <span className="font-bold text-slate-800">{emp.fullName}</span>
-                          <div className="text-[10px] text-slate-400">
-                            Joined: {new Date(emp.createdAt).toLocaleDateString('en-IN')}
-                          </div>
-                        </div>
-                      </div>
-                    </td>
-
-                    <td className="py-3 px-4">
-                      <div className="font-mono text-slate-800 font-medium">{emp.phone}</div>
-                      {emp.email && <div className="text-[11px] text-slate-400">{emp.email}</div>}
-                    </td>
-
-                    <td className="py-3 px-4">
+        <ResponsiveTable
+          data={employees}
+          keyExtractor={(emp) => emp.id}
+          columns={[
+            {
+              key: 'name',
+              header: 'Employee Name',
+              render: (emp) => (
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-full bg-[#eef3f8] text-[#193653] font-bold flex items-center justify-center shrink-0 border border-[#d5e1ed]">
+                    {emp.fullName.charAt(0)}
+                  </div>
+                  <div>
+                    <span className="font-bold text-[#243447]">{emp.fullName}</span>
+                    <div className="text-[10px] text-[#718096]">
+                      Joined: {new Date(emp.createdAt).toLocaleDateString('en-IN')}
+                    </div>
+                  </div>
+                </div>
+              )
+            },
+            {
+              key: 'contact',
+              header: 'Contact',
+              render: (emp) => (
+                <div>
+                  <div className="font-mono text-[#243447] font-medium text-xs">{emp.phone}</div>
+                  {emp.email && <div className="text-[11px] text-[#718096]">{emp.email}</div>}
+                </div>
+              )
+            },
+            {
+              key: 'role',
+              header: 'Role',
+              render: (emp) => (
+                <span
+                  className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold ${
+                    emp.role === 'OWNER'
+                      ? 'bg-[#eef3f8] text-[#193653] border border-[#d5e1ed]'
+                      : emp.role === 'MANAGER'
+                      ? 'bg-amber-50 text-[#C18428] border border-amber-200'
+                      : 'bg-emerald-50 text-[#16865B] border border-emerald-200'
+                  }`}
+                >
+                  {emp.role}
+                </span>
+              )
+            },
+            {
+              key: 'designation',
+              header: 'Designation',
+              hideOnTablet: true,
+              render: (emp) => (
+                <span className="font-medium text-[#718096] text-xs">{emp.designation || 'ATTENDANT'}</span>
+              )
+            },
+            {
+              key: 'shifts',
+              header: 'Shift Assignment',
+              hideOnTablet: true,
+              render: (emp) =>
+                emp.shiftAssignments && emp.shiftAssignments.length > 0 ? (
+                  <div className="flex flex-wrap gap-1">
+                    {emp.shiftAssignments.map((s: any, idx: number) => (
                       <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold ${
-                          emp.role === 'OWNER'
-                            ? 'bg-sky-50 text-sky-700 border border-sky-200'
-                            : emp.role === 'MANAGER'
-                            ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                            : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                        }`}
+                        key={idx}
+                        className="px-1.5 py-0.5 bg-[#F5F7FA] text-[#243447] rounded text-[10px] border border-[#E3E8EF]"
                       >
-                        {emp.role}
+                        {s.shift.name}
                       </span>
-                    </td>
-
-                    <td className="py-3 px-4 font-medium text-slate-600">
-                      {emp.designation || 'ATTENDANT'}
-                    </td>
-
-                    <td className="py-3 px-4">
-                      {emp.shiftAssignments && emp.shiftAssignments.length > 0 ? (
-                        <div className="flex flex-wrap gap-1">
-                          {emp.shiftAssignments.map((s: any, idx: number) => (
-                            <span
-                              key={idx}
-                              className="px-1.5 py-0.5 bg-slate-100 text-slate-700 rounded text-[10px] border border-slate-200"
-                            >
-                              {s.shift.name}
-                            </span>
-                          ))}
-                        </div>
-                      ) : (
-                        <span className="text-slate-400 text-[11px]">Unassigned</span>
-                      )}
-                    </td>
-
-                    <td className="py-3 px-4">
-                      <Badge variant={emp.status === 'ACTIVE' ? 'success' : 'neutral'}>
-                        {emp.status}
-                      </Badge>
-                    </td>
-
-                    <td className="py-3 px-4 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          onClick={() => {
-                            setTargetUserId(emp.id);
-                            setTargetUserName(emp.fullName);
-                            setNewPassword('');
-                            setResetModalOpen(true);
-                          }}
-                          title="Reset Password"
-                          className="p-1.5 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
-                        >
-                          <Key className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          onClick={() => openEditUserModal(emp)}
-                          title="Edit Details"
-                          className="p-1.5 text-slate-400 hover:text-sky-600 hover:bg-sky-50 rounded-lg transition-colors"
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          onClick={() => handleToggleStatus(emp.id)}
-                          title={emp.status === 'ACTIVE' ? 'Deactivate Account' : 'Activate Account'}
-                          className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
-                        >
-                          {emp.status === 'ACTIVE' ? (
-                            <XCircle className="w-3.5 h-3.5 text-rose-500" />
-                          ) : (
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                          )}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="text-[#718096] text-[11px]">Unassigned</span>
+                )
+            },
+            {
+              key: 'status',
+              header: 'Status',
+              render: (emp) => (
+                <Badge variant={emp.status === 'ACTIVE' ? 'success' : 'neutral'}>{emp.status}</Badge>
+              )
+            },
+            {
+              key: 'actions',
+              header: 'Actions',
+              align: 'right',
+              render: (emp) => (
+                <div className="flex items-center justify-end gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTargetUserId(emp.id);
+                      setTargetUserName(emp.fullName);
+                      setNewPassword('');
+                      setResetModalOpen(true);
+                    }}
+                    title="Reset Password"
+                    className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center text-[#718096] hover:text-[#C18428] hover:bg-amber-50 rounded-lg transition-colors"
+                  >
+                    <Key className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openEditUserModal(emp)}
+                    title="Edit Details"
+                    className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center text-[#718096] hover:text-[#193653] hover:bg-[#eef3f8] rounded-lg transition-colors"
+                  >
+                    <Edit2 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleStatus(emp.id)}
+                    title={emp.status === 'ACTIVE' ? 'Deactivate Account' : 'Activate Account'}
+                    className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center text-[#718096] hover:bg-slate-100 rounded-lg transition-colors"
+                  >
+                    {emp.status === 'ACTIVE' ? (
+                      <XCircle className="w-4 h-4 text-[#DC4545]" />
+                    ) : (
+                      <CheckCircle2 className="w-4 h-4 text-[#16865B]" />
+                    )}
+                  </button>
+                </div>
+              )
+            }
+          ]}
+          renderMobileCard={(emp) => (
+            <div className="space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-full bg-[#eef3f8] text-[#193653] font-bold flex items-center justify-center shrink-0 border border-[#d5e1ed]">
+                    {emp.fullName.charAt(0)}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-[#243447] truncate">{emp.fullName}</div>
+                    <div className="text-xs font-mono text-[#718096]">{emp.phone}</div>
+                  </div>
+                </div>
+                <Badge variant={emp.status === 'ACTIVE' ? 'success' : 'neutral'}>{emp.status}</Badge>
+              </div>
+              <div className="flex items-center justify-between text-xs text-[#718096]">
+                <span>Role: <strong className="text-[#243447]">{emp.role}</strong></span>
+                <span>{emp.designation || 'ATTENDANT'}</span>
+              </div>
+              <div className="flex items-center gap-2 pt-2 border-t border-[#E3E8EF]">
+                <button
+                  type="button"
+                  onClick={() => openEditUserModal(emp)}
+                  className="flex-1 min-h-[42px] py-2 px-3 rounded-lg bg-[#eef3f8] text-[#193653] text-xs font-semibold flex items-center justify-center gap-1.5"
+                >
+                  <Edit2 className="w-3.5 h-3.5" /> Edit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTargetUserId(emp.id);
+                    setTargetUserName(emp.fullName);
+                    setNewPassword('');
+                    setResetModalOpen(true);
+                  }}
+                  className="flex-1 min-h-[42px] py-2 px-3 rounded-lg bg-amber-50 text-[#C18428] text-xs font-semibold flex items-center justify-center gap-1.5"
+                >
+                  <Key className="w-3.5 h-3.5" /> Reset Pin
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleToggleStatus(emp.id)}
+                  className="min-h-[42px] min-w-[42px] p-2 rounded-lg border border-[#E3E8EF] flex items-center justify-center"
+                  title={emp.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}
+                >
+                  {emp.status === 'ACTIVE' ? (
+                    <XCircle className="w-4 h-4 text-[#DC4545]" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4 text-[#16865B]" />
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
+        />
       )}
 
       {/* CREATE / EDIT USER MODAL */}
@@ -317,7 +381,7 @@ export const EmployeesPage: React.FC = () => {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Phone Number *
@@ -361,7 +425,7 @@ export const EmployeesPage: React.FC = () => {
             </div>
           )}
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 System Role (RBAC) *

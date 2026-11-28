@@ -490,6 +490,8 @@ model ShiftSession {
 
   @@index([shiftDate])
   @@index([status])
+  @@index([shiftDate, status])
+  @@index([createdAt])
   @@map("shift_sessions")
 }
 
@@ -550,6 +552,8 @@ model NozzleShiftReading {
   @@unique([shiftSessionId, nozzleId])
   @@index([shiftSessionId])
   @@index([nozzleId])
+  @@index([attendantId, createdAt])
+  @@index([createdAt])
   @@map("nozzle_shift_readings")
 }
 
@@ -586,6 +590,9 @@ model ShiftPaymentTransaction {
   shiftSession    ShiftSession   @relation(fields: [shiftSessionId], references: [id], onDelete: Cascade)
   recordedBy      User           @relation("PaymentRecordedBy", fields: [recordedById], references: [id])
 
+  @@index([shiftSessionId, paymentMode])
+  @@index([recordedById, createdAt])
+  @@index([createdAt])
   @@map("shift_payment_transactions")
 }
 
@@ -679,6 +686,10 @@ model CreditSaleTransaction {
   fuelType         FuelType        @relation(fields: [fuelTypeId], references: [id])
   worker           User            @relation("CreditSaleRecordedBy", fields: [workerId], references: [id])
 
+  @@index([shiftSessionId])
+  @@index([customerId, createdAt])
+  @@index([fuelTypeId, createdAt])
+  @@index([createdAt])
   @@map("credit_sale_transactions")
 }
 
@@ -694,6 +705,7 @@ model CustomerLedgerEntry {
 
   customer         CreditCustomer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
 
+  @@index([customerId, createdAt])
   @@map("customer_ledger_entries")
 }
 
@@ -710,6 +722,7 @@ model CreditPayment {
   customer         CreditCustomer  @relation(fields: [customerId], references: [id])
   recordedBy       User            @relation("CreditPaymentRecordedBy", fields: [recordedById], references: [id])
 
+  @@index([customerId, paymentDate])
   @@map("credit_payments")
 }
 
@@ -735,6 +748,10 @@ model Expense {
   recordedBy       User            @relation("ExpenseRecordedBy", fields: [recordedById], references: [id])
   approvedBy       User?           @relation("ExpenseApprovedBy", fields: [approvedById], references: [id])
 
+  @@index([shiftSessionId])
+  @@index([status, createdAt])
+  @@index([category, createdAt])
+  @@index([createdAt])
   @@map("expenses")
 }
 
@@ -778,6 +795,8 @@ model EmployeeAttendance {
   @@unique([employeeId, attendanceDate])
   @@index([attendanceDate])
   @@index([status])
+  @@index([employeeId, attendanceDate])
+  @@index([attendanceDate, status])
   @@map("employee_attendance")
 }
 
@@ -862,6 +881,10 @@ model AuditLog {
 
   user         User      @relation(fields: [userId], references: [id])
 
+  @@index([createdAt])
+  @@index([entityName, entityId])
+  @@index([userId, createdAt])
+  @@index([action, createdAt])
   @@map("audit_logs")
 }
 
@@ -927,6 +950,8 @@ model PurchaseOrder {
   stockLedgerEntries    StockLedger[]
   discrepancies         DiscrepancyRecord[]
 
+  @@index([purchaseDate, status])
+  @@index([supplierId, purchaseDate])
   @@map("purchase_orders")
 }
 
@@ -982,6 +1007,10 @@ model StockLedger {
   purchaseOrder   PurchaseOrder?    @relation(fields: [purchaseOrderId], references: [id])
   shiftSession    ShiftSession?     @relation(fields: [shiftSessionId], references: [id])
 
+  @@index([tankId, transactionDate])
+  @@index([fuelTypeId, transactionDate])
+  @@index([shiftSessionId])
+  @@index([transactionType, transactionDate])
   @@map("stock_ledger")
 }
 
@@ -1018,6 +1047,7 @@ model TankDipReading {
   enteredBy             User             @relation("DipEnteredBy", fields: [enteredById], references: [id])
   verifiedBy            User?            @relation("DipVerifiedBy", fields: [verifiedById], references: [id])
 
+  @@index([tankId, readingDate])
   @@map("tank_dip_readings")
 }
 
@@ -1192,6 +1222,9 @@ model DiscrepancyRecord {
   history            DiscrepancyResolutionLog[]
   notifications      DiscrepancyNotification[]
 
+  @@index([status, severity, detectedAt])
+  @@index([shiftSessionId])
+  @@index([detectedAt])
   @@map("discrepancy_records")
 }
 
@@ -1311,6 +1344,7 @@ model OwnerDailySummary {
 
   finalizedBy            User?               @relation("DailySummaryFinalizedBy", fields: [finalizedById], references: [id])
 
+  @@index([status, summaryDate])
   @@map("owner_daily_summaries")
 }
 
