@@ -121,7 +121,18 @@ router.post(
         },
         include: {
           assignedEmployees: {
-            include: { employee: true }
+            include: {
+              employee: {
+                select: {
+                  id: true,
+                  fullName: true,
+                  phone: true,
+                  role: true,
+                  designation: true,
+                  status: true
+                }
+              }
+            }
           }
         }
       });
@@ -141,7 +152,18 @@ router.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
       where: { id },
       include: {
         assignedEmployees: {
-          include: { employee: true }
+          include: {
+            employee: {
+              select: {
+                id: true,
+                fullName: true,
+                phone: true,
+                role: true,
+                designation: true,
+                status: true
+              }
+            }
+          }
         }
       }
     });
@@ -211,7 +233,18 @@ router.put(
           },
           include: {
             assignedEmployees: {
-              include: { employee: true }
+              include: {
+                employee: {
+                  select: {
+                    id: true,
+                    fullName: true,
+                    phone: true,
+                    role: true,
+                    designation: true,
+                    status: true
+                  }
+                }
+              }
             }
           }
         });

@@ -268,6 +268,8 @@ model User {
   leavesApproved              LeaveRequest[]             @relation("LeaveApprovedBy")
   dailySummariesFinalized     OwnerDailySummary[]        @relation("DailySummaryFinalizedBy")
 
+  @@index([role, status])
+  @@index([createdAt])
   @@map("users")
 }
 
@@ -333,6 +335,8 @@ model FuelPriceHistory {
   fuelType      FuelType  @relation(fields: [fuelTypeId], references: [id], onDelete: Cascade)
   updatedBy     User      @relation("PriceChangedBy", fields: [updatedById], references: [id])
 
+  @@index([effectiveTime])
+  @@index([fuelTypeId, effectiveTime])
   @@map("fuel_price_history")
 }
 
@@ -361,6 +365,7 @@ model Tank {
   stockAdjustments     StockAdjustment[]
   discrepancies        DiscrepancyRecord[]
 
+  @@index([fuelTypeId, status])
   @@map("tanks")
 }
 
@@ -404,6 +409,8 @@ model Nozzle {
   discrepancies       DiscrepancyRecord[]
 
   @@unique([dispenserId, nozzleNumber])
+  @@index([status])
+  @@index([fuelTypeId])
   @@map("nozzles")
 }
 
@@ -689,6 +696,7 @@ model CreditSaleTransaction {
   @@index([shiftSessionId])
   @@index([customerId, createdAt])
   @@index([fuelTypeId, createdAt])
+  @@index([billNumber])
   @@index([createdAt])
   @@map("credit_sale_transactions")
 }
@@ -723,6 +731,7 @@ model CreditPayment {
   recordedBy       User            @relation("CreditPaymentRecordedBy", fields: [recordedById], references: [id])
 
   @@index([customerId, paymentDate])
+  @@index([paymentDate])
   @@map("credit_payments")
 }
 
@@ -839,6 +848,7 @@ model EmployeeSchedule {
   shiftMaster       ShiftMaster  @relation(fields: [shiftMasterId], references: [id], onDelete: Cascade)
   assignedBy        User         @relation("ScheduleAssignedBy", fields: [assignedById], references: [id])
 
+  @@index([employeeId, status, effectiveDate])
   @@map("employee_schedules")
 }
 
@@ -861,6 +871,8 @@ model LeaveRequest {
   employee        User         @relation("EmployeeLeaveRequests", fields: [employeeId], references: [id], onDelete: Cascade)
   approvedBy      User?        @relation("LeaveApprovedBy", fields: [approvedById], references: [id])
 
+  @@index([status, appliedAt])
+  @@index([employeeId, appliedAt])
   @@map("leave_requests")
 }
 
@@ -952,6 +964,7 @@ model PurchaseOrder {
 
   @@index([purchaseDate, status])
   @@index([supplierId, purchaseDate])
+  @@index([status, createdAt])
   @@map("purchase_orders")
 }
 
@@ -976,6 +989,8 @@ model PurchaseOrderItem {
   fuelType               FuelType       @relation(fields: [fuelTypeId], references: [id])
   tank                   Tank           @relation(fields: [tankId], references: [id])
 
+  @@index([purchaseOrderId])
+  @@index([fuelTypeId, tankId])
   @@map("purchase_order_items")
 }
 
@@ -1048,6 +1063,8 @@ model TankDipReading {
   verifiedBy            User?            @relation("DipVerifiedBy", fields: [verifiedById], references: [id])
 
   @@index([tankId, readingDate])
+  @@index([readingDate])
+  @@index([createdAt])
   @@map("tank_dip_readings")
 }
 
@@ -1074,6 +1091,8 @@ model StockAdjustment {
   requestedBy     User             @relation("AdjustmentRequestedBy", fields: [requestedById], references: [id])
   approvedBy      User?            @relation("AdjustmentApprovedBy", fields: [approvedById], references: [id])
 
+  @@index([status, createdAt])
+  @@index([tankId, createdAt])
   @@map("stock_adjustments")
 }
 
@@ -1107,6 +1126,8 @@ model ShiftHandoverLog {
   incomingWorker        User          @relation("HandoverIncomingWorker", fields: [incomingWorkerId], references: [id])
   managerOverride       User?         @relation("HandoverManagerOverride", fields: [managerOverrideId], references: [id])
 
+  @@index([handoverTimestamp])
+  @@index([nozzleId, handoverTimestamp])
   @@map("shift_handover_logs")
 }
 
@@ -1241,6 +1262,7 @@ model DiscrepancyResolutionLog {
   discrepancy     DiscrepancyRecord  @relation(fields: [discrepancyId], references: [id], onDelete: Cascade)
   performedBy     User               @relation("DiscrepancyLogPerformedBy", fields: [performedById], references: [id])
 
+  @@index([discrepancyId, performedAt])
   @@map("discrepancy_resolution_logs")
 }
 
@@ -1258,6 +1280,7 @@ model DiscrepancyNotification {
   discrepancy     DiscrepancyRecord   @relation(fields: [discrepancyId], references: [id], onDelete: Cascade)
   recipient       User                @relation("DiscrepancyNotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
 
+  @@index([recipientId, isRead, createdAt])
   @@map("discrepancy_notifications")
 }
 

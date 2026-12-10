@@ -74,27 +74,28 @@ export class AttendanceService {
     const now = customTime || new Date();
     const today = this.normalizeDate(now);
 
-    // 1. Verify employee exists and is active
-    const employee = await prisma.user.findUnique({
-      where: { id: employeeId }
-    });
+    // 1 & 2. Verify employee and check existing attendance record concurrently
+    const [employee, existing] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: employeeId },
+        select: { id: true, status: true, fullName: true }
+      }),
+      prisma.employeeAttendance.findUnique({
+        where: {
+          employeeId_attendanceDate: {
+            employeeId,
+            attendanceDate: today
+          }
+        },
+        include: {
+          shiftMaster: true,
+          corrections: true
+        }
+      })
+    ]);
     if (!employee || employee.status !== 'ACTIVE') {
       throw new NotFoundError('Employee not found or inactive');
     }
-
-    // 2. Check for duplicate attendance record today
-    const existing = await prisma.employeeAttendance.findUnique({
-      where: {
-        employeeId_attendanceDate: {
-          employeeId,
-          attendanceDate: today
-        }
-      },
-      include: {
-        shiftMaster: true,
-        corrections: true
-      }
-    });
 
     if (existing && existing.checkInTime) {
       // If already clocked in, return existing record to prevent duplicate entries
@@ -443,35 +444,35 @@ export class AttendanceService {
     const daysInMonth = new Date(year, month, 0).getDate();
     const endDate = new Date(Date.UTC(year, month - 1, daysInMonth));
 
-    // Fetch active employees
-    const employees = await prisma.user.findMany({
-      where: {
-        status: 'ACTIVE',
-        ...(employeeId ? { id: employeeId } : {})
-      },
-      select: {
-        id: true,
-        fullName: true,
-        phone: true,
-        role: true,
-        designation: true
-      },
-      orderBy: { fullName: 'asc' }
-    });
-
-    // Fetch attendance records in date range
-    const attendanceRecords = await prisma.employeeAttendance.findMany({
-      where: {
-        attendanceDate: {
-          gte: startDate,
-          lte: endDate
+    // Fetch active employees and attendance records concurrently
+    const [employees, attendanceRecords] = await Promise.all([
+      prisma.user.findMany({
+        where: {
+          status: 'ACTIVE',
+          ...(employeeId ? { id: employeeId } : {})
         },
-        ...(employeeId ? { employeeId } : {})
-      },
-      include: {
-        shiftMaster: true
-      }
-    });
+        select: {
+          id: true,
+          fullName: true,
+          phone: true,
+          role: true,
+          designation: true
+        },
+        orderBy: { fullName: 'asc' }
+      }),
+      prisma.employeeAttendance.findMany({
+        where: {
+          attendanceDate: {
+            gte: startDate,
+            lte: endDate
+          },
+          ...(employeeId ? { employeeId } : {})
+        },
+        include: {
+          shiftMaster: true
+        }
+      })
+    ]);
 
     // Build matrix and employee metrics
     const employeeSummaries = employees.map((emp) => {
@@ -850,29 +851,30 @@ export class AttendanceService {
    * Employee attendance history
    */
   public async getEmployeeAttendanceHistory(employeeId: string, limit = 60) {
-    const records = await prisma.employeeAttendance.findMany({
-      where: { employeeId },
-      include: {
-        shiftMaster: true,
-        shiftSession: {
-          select: { id: true, status: true, shiftDate: true }
+    const [records, leaveRequests] = await Promise.all([
+      prisma.employeeAttendance.findMany({
+        where: { employeeId },
+        include: {
+          shiftMaster: true,
+          shiftSession: {
+            select: { id: true, status: true, shiftDate: true }
+          },
+          verifiedBy: { select: { fullName: true } },
+          overtimeApprovedBy: { select: { fullName: true } },
+          corrections: {
+            include: { correctedBy: { select: { fullName: true } } },
+            orderBy: { createdAt: 'desc' }
+          }
         },
-        verifiedBy: { select: { fullName: true } },
-        overtimeApprovedBy: { select: { fullName: true } },
-        corrections: {
-          include: { correctedBy: { select: { fullName: true } } },
-          orderBy: { createdAt: 'desc' }
-        }
-      },
-      orderBy: { attendanceDate: 'desc' },
-      take: limit
-    });
-
-    const leaveRequests = await prisma.leaveRequest.findMany({
-      where: { employeeId },
-      orderBy: { appliedAt: 'desc' },
-      take: 20
-    });
+        orderBy: { attendanceDate: 'desc' },
+        take: limit
+      }),
+      prisma.leaveRequest.findMany({
+        where: { employeeId },
+        orderBy: { appliedAt: 'desc' },
+        take: 20
+      })
+    ]);
 
     return { records, leaveRequests };
   }

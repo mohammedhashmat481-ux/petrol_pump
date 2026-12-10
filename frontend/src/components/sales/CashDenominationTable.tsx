@@ -76,12 +76,15 @@ export const CashDenominationTable: React.FC<CashDenominationTableProps> = ({
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
-  // Load configured denominations from backend API
+  // Load configured denominations from backend API (shared via API cache)
   useEffect(() => {
+    const controller = new AbortController();
     const fetchDenominations = async () => {
       try {
-        const res = await api.get<CurrencyDenomination[]>('/shifts/denominations');
-        if (res && res.length > 0) {
+        const res = await api.get<CurrencyDenomination[]>('/shifts/denominations', {
+          signal: controller.signal
+        });
+        if (!controller.signal.aborted && res && res.length > 0) {
           setDenominationsList(
             res.map((d) => ({
               value: d.value,
@@ -91,11 +94,13 @@ export const CashDenominationTable: React.FC<CashDenominationTableProps> = ({
           );
         }
       } catch (err) {
-        // Fallback to default denomination configuration
-        setDenominationsList(DEFAULT_DENOMINATIONS);
+        if (!controller.signal.aborted) {
+          setDenominationsList(DEFAULT_DENOMINATIONS);
+        }
       }
     };
     fetchDenominations();
+    return () => controller.abort();
   }, []);
 
   // Initialize from initialReconciliation if provided
@@ -144,20 +149,26 @@ export const CashDenominationTable: React.FC<CashDenominationTableProps> = ({
     notifyParent(resetCounts, openingFloat, cashRefunds, cashDrops, workerRemarks);
   };
 
-  // Calculate live sum
-  const denominationItems: DenominationCountItem[] = denominationsList.map((d) => {
-    const key = `${d.type}_${d.value}`;
-    const count = counts[key] || 0;
-    const total = count * d.value;
-    return {
-      value: d.value,
-      type: d.type,
-      count,
-      total
-    };
-  });
+  // Calculate live sum (memoized for responsive keypad typing)
+  const denominationItems: DenominationCountItem[] = React.useMemo(
+    () =>
+      denominationsList.map((d) => {
+        const key = `${d.type}_${d.value}`;
+        const count = counts[key] || 0;
+        return {
+          value: d.value,
+          type: d.type,
+          count,
+          total: count * d.value
+        };
+      }),
+    [denominationsList, counts]
+  );
 
-  const actualPhysicalCash = denominationItems.reduce((sum, item) => sum + item.total, 0);
+  const actualPhysicalCash = React.useMemo(
+    () => denominationItems.reduce((sum, item) => sum + item.total, 0),
+    [denominationItems]
+  );
 
   // Compute live expected cash taking float, refunds, and drops into account
   const computedExpectedCash = Math.max(
@@ -233,8 +244,8 @@ export const CashDenominationTable: React.FC<CashDenominationTableProps> = ({
   };
 
   const isManagerOrOwner = userRole === 'MANAGER' || userRole === 'OWNER';
-  const notes = denominationsList.filter((d) => d.type === 'NOTE');
-  const coins = denominationsList.filter((d) => d.type === 'COIN');
+  const notes = React.useMemo(() => denominationsList.filter((d) => d.type === 'NOTE'), [denominationsList]);
+  const coins = React.useMemo(() => denominationsList.filter((d) => d.type === 'COIN'), [denominationsList]);
 
   return (
     <div className="space-y-5">

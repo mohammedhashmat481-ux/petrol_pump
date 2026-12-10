@@ -7,6 +7,7 @@ import { compressResponse } from './middlewares/compress.middleware.js';
 import { rateLimit } from './middlewares/rateLimit.middleware.js';
 
 const app = express();
+app.set('trust proxy', 1);
 
 // Standard middlewares
 app.use(cors({

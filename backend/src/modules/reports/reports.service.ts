@@ -148,20 +148,71 @@ export async function getDailySalesReport(
 }
 
 // ----------------------------------------------------
-// 2. FINANCIAL REPORT
+// 2. FINANCIAL REPORT (Parallel DB aggregations)
 // ----------------------------------------------------
 export async function getFinancialReport(dateRange: DateRange) {
-  // 1. Sales by Fuel Type
-  const readings = await prisma.nozzleShiftReading.findMany({
-    where: {
-      shiftSession: {
-        shiftDate: { gte: dateRange.startDate, lte: dateRange.endDate }
+  const [
+    readings,
+    paymentGroups,
+    creditPaymentsAgg,
+    expensesAgg,
+    purchasesAgg,
+    creditCustomersAgg,
+    settlementsAgg
+  ] = await Promise.all([
+    prisma.nozzleShiftReading.findMany({
+      where: {
+        shiftSession: {
+          shiftDate: { gte: dateRange.startDate, lte: dateRange.endDate }
+        }
+      },
+      select: {
+        grossAmount: true,
+        netDispensedLiters: true,
+        nozzle: {
+          select: {
+            fuelType: { select: { code: true } }
+          }
+        }
       }
-    },
-    include: {
-      nozzle: { include: { fuelType: true } }
-    }
-  });
+    }),
+    prisma.shiftPaymentTransaction.groupBy({
+      by: ['paymentMode'],
+      where: {
+        createdAt: { gte: dateRange.startDate, lte: dateRange.endDate }
+      },
+      _sum: { amount: true }
+    }),
+    prisma.creditPayment.aggregate({
+      where: {
+        paymentDate: { gte: dateRange.startDate, lte: dateRange.endDate }
+      },
+      _sum: { amountPaid: true }
+    }),
+    prisma.expense.aggregate({
+      where: {
+        createdAt: { gte: dateRange.startDate, lte: dateRange.endDate },
+        status: 'APPROVED'
+      },
+      _sum: { amount: true }
+    }),
+    prisma.purchaseOrder.aggregate({
+      where: {
+        purchaseDate: { gte: dateRange.startDate, lte: dateRange.endDate },
+        status: 'APPROVED'
+      },
+      _sum: { totalInvoiceAmount: true }
+    }),
+    prisma.creditCustomer.aggregate({
+      _sum: { currentBalance: true }
+    }),
+    prisma.shiftSettlement.aggregate({
+      where: {
+        reconciledAt: { gte: dateRange.startDate, lte: dateRange.endDate }
+      },
+      _sum: { varianceAmount: true }
+    })
+  ]);
 
   let petrolRevenue = 0;
   let petrolLitres = 0;
@@ -190,13 +241,6 @@ export async function getFinancialReport(dateRange: DateRange) {
   const totalFuelRevenue = petrolRevenue + dieselRevenue + otherFuelRevenue;
   const totalFuelLitres = petrolLitres + dieselLitres + otherFuelLitres;
 
-  // 2. Payment Collections in Shift Sessions
-  const payments = await prisma.shiftPaymentTransaction.findMany({
-    where: {
-      createdAt: { gte: dateRange.startDate, lte: dateRange.endDate }
-    }
-  });
-
   let cashCollection = 0;
   let upiCollection = 0;
   let debitCardCollection = 0;
@@ -205,8 +249,8 @@ export async function getFinancialReport(dateRange: DateRange) {
   let creditSalesAmount = 0;
   let otherPayments = 0;
 
-  payments.forEach((p) => {
-    const amt = Number(p.amount);
+  for (const p of paymentGroups) {
+    const amt = Number(p._sum.amount || 0);
     if (p.paymentMode === 'CASH') cashCollection += amt;
     else if (p.paymentMode === 'UPI') upiCollection += amt;
     else if (p.paymentMode === 'DEBIT_CARD') debitCardCollection += amt;
@@ -214,61 +258,14 @@ export async function getFinancialReport(dateRange: DateRange) {
     else if (p.paymentMode === 'FLEET_CARD') fleetCardCollection += amt;
     else if (p.paymentMode === 'CREDIT_UDHAAR') creditSalesAmount += amt;
     else otherPayments += amt;
-  });
+  }
 
   const cardCollection = debitCardCollection + creditCardCollection;
-
-  // 3. Customer Credit Ledger Collections
-  const creditPayments = await prisma.creditPayment.findMany({
-    where: {
-      paymentDate: { gte: dateRange.startDate, lte: dateRange.endDate }
-    }
-  });
-  const totalCreditCollectionsRecovered = creditPayments.reduce(
-    (acc, cp) => acc + Number(cp.amountPaid),
-    0
-  );
-
-  // 4. Approved Expenses
-  const expenses = await prisma.expense.findMany({
-    where: {
-      createdAt: { gte: dateRange.startDate, lte: dateRange.endDate },
-      status: 'APPROVED'
-    }
-  });
-  const totalExpenses = expenses.reduce((acc, e) => acc + Number(e.amount), 0);
-
-  // 5. Approved Fuel Purchases (OMC Cost)
-  const purchases = await prisma.purchaseOrder.findMany({
-    where: {
-      purchaseDate: { gte: dateRange.startDate, lte: dateRange.endDate },
-      status: 'APPROVED'
-    }
-  });
-  const totalPurchaseCost = purchases.reduce(
-    (acc, p) => acc + Number(p.totalInvoiceAmount),
-    0
-  );
-
-  // 6. Outstanding Customer Credit Balances
-  const creditCustomers = await prisma.creditCustomer.findMany({
-    select: { currentBalance: true }
-  });
-  const totalOutstandingCredit = creditCustomers.reduce(
-    (acc, c) => acc + Number(c.currentBalance),
-    0
-  );
-
-  // 7. Shift Cash Drawer Variances
-  const settlements = await prisma.shiftSettlement.findMany({
-    where: {
-      reconciledAt: { gte: dateRange.startDate, lte: dateRange.endDate }
-    }
-  });
-  let netReconciliationDifference = 0;
-  settlements.forEach((s) => {
-    netReconciliationDifference += Number(s.varianceAmount);
-  });
+  const totalCreditCollectionsRecovered = Number(creditPaymentsAgg._sum.amountPaid || 0);
+  const totalExpenses = Number(expensesAgg._sum.amount || 0);
+  const totalPurchaseCost = Number(purchasesAgg._sum.totalInvoiceAmount || 0);
+  const totalOutstandingCredit = Number(creditCustomersAgg._sum.currentBalance || 0);
+  const netReconciliationDifference = Number(settlementsAgg._sum.varianceAmount || 0);
 
   return {
     dateRange,
@@ -403,76 +400,87 @@ export async function getEmployeeReport(dateRange: DateRange) {
 }
 
 // ----------------------------------------------------
-// 4. STOCK RECONCILIATION REPORT
+// 4. STOCK RECONCILIATION REPORT (1 groupBy query, zero N+1)
 // ----------------------------------------------------
 export async function getStockReport(dateRange: DateRange) {
-  const tanks = await prisma.tank.findMany({
-    orderBy: { identifier: 'asc' },
-    include: {
-      fuelType: true,
-      dipReadings: {
-        where: {
-          readingDate: { gte: dateRange.startDate, lte: dateRange.endDate }
-        },
-        orderBy: { readingDate: 'desc' },
-        take: 1
-      }
-    }
-  });
-
-  const tankReports = await Promise.all(
-    tanks.map(async (tank) => {
-      const movements = await prisma.stockLedger.findMany({
-        where: {
-          tankId: tank.id,
-          transactionDate: { gte: dateRange.startDate, lte: dateRange.endDate }
+  const [tanks, groupedMovements] = await Promise.all([
+    prisma.tank.findMany({
+      orderBy: { identifier: 'asc' },
+      select: {
+        id: true,
+        identifier: true,
+        name: true,
+        capacityLiters: true,
+        currentStockLiters: true,
+        fuelType: { select: { code: true, name: true } },
+        dipReadings: {
+          where: {
+            readingDate: { gte: dateRange.startDate, lte: dateRange.endDate }
+          },
+          orderBy: { readingDate: 'desc' },
+          take: 1,
+          select: { actualPhysicalStock: true, dipMm: true }
         }
-      });
-
-      let purchases = 0;
-      let sales = 0;
-      let testing = 0;
-      let adjustments = 0;
-
-      movements.forEach((m) => {
-        const qtyIn = Number(m.quantityIn);
-        const qtyOut = Number(m.quantityOut);
-
-        if (m.transactionType === 'PURCHASE_RECEIPT') purchases += qtyIn;
-        else if (m.transactionType === 'SALES_DISPENSED') sales += qtyOut;
-        else if (m.transactionType === 'TESTING_RETURN') testing += qtyIn;
-        else if (m.transactionType === 'ADJUSTMENT_GAIN') adjustments += qtyIn;
-        else if (m.transactionType === 'ADJUSTMENT_LOSS') adjustments -= qtyOut;
-      });
-
-      const currentStock = Number(tank.currentStockLiters);
-      // Opening = Current - Purchases + Sales - Adjustments
-      const openingStock = Math.max(0, currentStock - purchases + sales - adjustments);
-      const expectedClosing = openingStock + purchases - sales + adjustments;
-
-      const latestDip = tank.dipReadings[0] || null;
-      const physicalStock = latestDip ? Number(latestDip.actualPhysicalStock) : currentStock;
-      const difference = physicalStock - expectedClosing;
-
-      return {
-        tankId: tank.id,
-        tankIdentifier: tank.identifier,
-        tankName: tank.name,
-        fuelCode: tank.fuelType.code,
-        fuelName: tank.fuelType.name,
-        capacityLiters: Number(tank.capacityLiters),
-        openingStock: Math.round(openingStock * 1000) / 1000,
-        purchases: Math.round(purchases * 1000) / 1000,
-        sales: Math.round(sales * 1000) / 1000,
-        testing: Math.round(testing * 1000) / 1000,
-        adjustments: Math.round(adjustments * 1000) / 1000,
-        expectedClosing: Math.round(expectedClosing * 1000) / 1000,
-        physicalStock: Math.round(physicalStock * 1000) / 1000,
-        difference: Math.round(difference * 1000) / 1000,
-        latestDipMm: latestDip ? Number(latestDip.dipMm) : null
-      };
+      }
+    }),
+    prisma.stockLedger.groupBy({
+      by: ['tankId', 'transactionType'],
+      where: {
+        transactionDate: { gte: dateRange.startDate, lte: dateRange.endDate }
+      },
+      _sum: { quantityIn: true, quantityOut: true }
     })
-  );
+  ]);
+
+  const movementMap = new Map<
+    string,
+    { purchases: number; sales: number; testing: number; adjustments: number }
+  >();
+
+  for (const row of groupedMovements) {
+    let m = movementMap.get(row.tankId);
+    if (!m) {
+      m = { purchases: 0, sales: 0, testing: 0, adjustments: 0 };
+      movementMap.set(row.tankId, m);
+    }
+    const qtyIn = Number(row._sum.quantityIn || 0);
+    const qtyOut = Number(row._sum.quantityOut || 0);
+
+    if (row.transactionType === 'PURCHASE_RECEIPT') m.purchases += qtyIn;
+    else if (row.transactionType === 'SALES_DISPENSED') m.sales += qtyOut;
+    else if (row.transactionType === 'TESTING_RETURN') m.testing += qtyIn;
+    else if (row.transactionType === 'ADJUSTMENT_GAIN') m.adjustments += qtyIn;
+    else if (row.transactionType === 'ADJUSTMENT_LOSS') m.adjustments -= qtyOut;
+  }
+
+  const tankReports = tanks.map((tank) => {
+    const mov = movementMap.get(tank.id) || { purchases: 0, sales: 0, testing: 0, adjustments: 0 };
+    const currentStock = Number(tank.currentStockLiters);
+    const openingStock = Math.max(0, currentStock - mov.purchases + mov.sales - mov.adjustments);
+    const expectedClosing = openingStock + mov.purchases - mov.sales + mov.adjustments;
+
+    const latestDip = tank.dipReadings[0] || null;
+    const physicalStock = latestDip ? Number(latestDip.actualPhysicalStock) : currentStock;
+    const difference = physicalStock - expectedClosing;
+
+    return {
+      tankId: tank.id,
+      tankIdentifier: tank.identifier,
+      tankName: tank.name,
+      fuelCode: tank.fuelType.code,
+      fuelName: tank.fuelType.name,
+      capacityLiters: Number(tank.capacityLiters),
+      openingStock: Math.round(openingStock * 1000) / 1000,
+      purchases: Math.round(mov.purchases * 1000) / 1000,
+      sales: Math.round(mov.sales * 1000) / 1000,
+      testing: Math.round(mov.testing * 1000) / 1000,
+      adjustments: Math.round(mov.adjustments * 1000) / 1000,
+      expectedClosing: Math.round(expectedClosing * 1000) / 1000,
+      physicalStock: Math.round(physicalStock * 1000) / 1000,
+      difference: Math.round(difference * 1000) / 1000,
+      latestDipMm: latestDip ? Number(latestDip.dipMm) : null
+    };
+  });
 
   return {
     dateRange,
@@ -748,6 +756,7 @@ export async function getAuditHistory(filters: {
   endDate?: string;
   page?: number;
   limit?: number;
+  maxLimit?: number;
 }) {
   const where: any = {};
 
@@ -770,7 +779,8 @@ export async function getAuditHistory(filters: {
   }
 
   const page = Math.max(1, filters.page || 1);
-  const limit = Math.min(100, Math.max(1, filters.limit || 50));
+  const cap = filters.maxLimit || 100;
+  const limit = Math.min(cap, Math.max(1, filters.limit || 50));
   const skip = (page - 1) * limit;
 
   const [logs, total] = await Promise.all([

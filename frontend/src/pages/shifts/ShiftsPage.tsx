@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { Clock, Plus, Edit2, RefreshCw, AlertCircle, Moon, Sun, Users } from 'lucide-react';
-import { api } from '../../api/client.js';
+import { api, isAbortError } from '../../api/client.js';
 import { ShiftMaster, User } from '../../types/index.js';
 import { Badge } from '../../components/common/Badge.js';
 import { Modal } from '../../components/common/Modal.js';
 import { EmptyState } from '../../components/common/EmptyState.js';
+import { CardSkeleton } from '../../components/common/Skeleton.js';
 
 export const ShiftsPage: React.FC = () => {
   const [shifts, setShifts] = useState<ShiftMaster[]>([]);
@@ -25,25 +26,29 @@ export const ShiftsPage: React.FC = () => {
 
   const [submitting, setSubmitting] = useState(false);
 
-  const fetchData = async () => {
+  const fetchData = async (force = false, signal?: AbortSignal) => {
     setLoading(true);
     setError(null);
     try {
       const [shiftData, userData] = await Promise.all([
-        api.get<ShiftMaster[]>('/shifts'),
-        api.get<User[]>('/users')
+        api.get<ShiftMaster[]>('/shifts', { force, signal }),
+        api.get<User[]>('/users', { force, signal })
       ]);
+      if (signal?.aborted) return;
       setShifts(shiftData);
       setEmployees(userData);
     } catch (err: any) {
+      if (isAbortError(err)) return;
       setError(err.message || 'Failed to load shifts.');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchData();
+    const controller = new AbortController();
+    fetchData(false, controller.signal);
+    return () => controller.abort();
   }, []);
 
   const openAddShiftModal = () => {
@@ -117,11 +122,10 @@ export const ShiftsPage: React.FC = () => {
     }
   };
 
-  if (loading) {
+  if (loading && shifts.length === 0) {
     return (
-      <div className="flex items-center justify-center h-64 text-slate-400 gap-2">
-        <RefreshCw className="w-5 h-5 animate-spin text-sky-600" />
-        <span className="text-xs font-medium">Loading shift schedules...</span>
+      <div className="space-y-4">
+        <CardSkeleton count={3} />
       </div>
     );
   }
@@ -139,7 +143,7 @@ export const ShiftsPage: React.FC = () => {
 
         <div className="flex items-center gap-3">
           <button
-            onClick={fetchData}
+            onClick={() => fetchData(true)}
             className="p-2 text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 shadow-xs"
           >
             <RefreshCw className="w-4 h-4 text-slate-400" />

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useCallback, Suspense, lazy } from 'react';
 import {
   Clock,
   CheckCircle,
@@ -12,14 +12,14 @@ import {
   Gauge,
   ClipboardCheck
 } from 'lucide-react';
-import { api } from '../../api/client.js';
+import { api, isAbortError } from '../../api/client.js';
 import { ShiftSession } from '../../types/index.js';
 import { Badge } from '../../components/common/Badge.js';
 import { Modal } from '../../components/common/Modal.js';
 import { EmptyState } from '../../components/common/EmptyState.js';
 import { CashDenominationTable } from '../../components/sales/CashDenominationTable.js';
 import { ResponsiveTable } from '../../components/common/ResponsiveTable.js';
-import { CardSkeleton } from '../../components/common/Skeleton.js';
+import { CardSkeleton, TableSkeleton } from '../../components/common/Skeleton.js';
 
 const DailySalesPage = lazy(() =>
   import('../sales/DailySalesPage.js').then((m) => ({ default: m.DailySalesPage }))
@@ -62,22 +62,25 @@ export const ShiftSessionsPage: React.FC = () => {
 
   const [submitting, setSubmitting] = useState(false);
 
-  const fetchSessions = async () => {
+  const fetchSessions = useCallback(async (force = false, signal?: AbortSignal) => {
     setLoading(true);
     setError(null);
     try {
-      const data = await api.get<ShiftSession[]>('/shifts/sessions');
-      setSessions(data);
+      const data = await api.get<ShiftSession[]>('/shifts/sessions', { force, signal });
+      if (!signal?.aborted) setSessions(data);
     } catch (err: any) {
+      if (isAbortError(err)) return;
       setError(err.message || 'Failed to load shift sessions.');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchSessions();
-  }, []);
+    const controller = new AbortController();
+    fetchSessions(false, controller.signal);
+    return () => controller.abort();
+  }, [fetchSessions]);
 
   const openSessionDetail = async (id: string) => {
     setDetailLoading(true);
@@ -96,7 +99,7 @@ export const ShiftSessionsPage: React.FC = () => {
     try {
       await api.post(`/shifts/${id}/verify`);
       openSessionDetail(id);
-      fetchSessions();
+      fetchSessions(true);
     } catch (err: any) {
       alert(err.message || 'Verification action failed');
     } finally {
@@ -109,7 +112,7 @@ export const ShiftSessionsPage: React.FC = () => {
     try {
       await api.post(`/shifts/${id}/approve`);
       openSessionDetail(id);
-      fetchSessions();
+      fetchSessions(true);
     } catch (err: any) {
       alert(err.message || 'Approval action failed');
     } finally {
@@ -126,7 +129,7 @@ export const ShiftSessionsPage: React.FC = () => {
       setRejectModalOpen(false);
       setRejectionReason('');
       openSessionDetail(selectedSession.id);
-      fetchSessions();
+      fetchSessions(true);
     } catch (err: any) {
       alert(err.message || 'Rejection action failed');
     } finally {
@@ -142,7 +145,7 @@ export const ShiftSessionsPage: React.FC = () => {
     try {
       await api.post(`/shifts/${id}/close`);
       openSessionDetail(id);
-      fetchSessions();
+      fetchSessions(true);
     } catch (err: any) {
       alert(err.message || 'Close action failed');
     } finally {
@@ -150,11 +153,11 @@ export const ShiftSessionsPage: React.FC = () => {
     }
   };
 
-  if (loading) {
+  if (loading && sessions.length === 0) {
     return (
-      <div className="flex items-center justify-center h-64 text-slate-400 gap-2">
-        <RefreshCw className="w-5 h-5 animate-spin text-sky-600" />
-        <span className="text-xs font-medium">Loading shift audit sessions...</span>
+      <div className="space-y-4">
+        <CardSkeleton count={2} />
+        <TableSkeleton rows={5} />
       </div>
     );
   }
@@ -173,7 +176,7 @@ export const ShiftSessionsPage: React.FC = () => {
 
           {pageTab === 'verify' && (
             <button
-              onClick={fetchSessions}
+              onClick={() => fetchSessions(true)}
               className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center text-[#718096] bg-white border border-[#E3E8EF] rounded-lg hover:bg-slate-50 shadow-xs self-start"
               title="Refresh"
             >

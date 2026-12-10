@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { IndianRupee, RefreshCw, AlertCircle, History, Edit3 } from 'lucide-react';
-import { api } from '../../api/client.js';
+import { api, isAbortError } from '../../api/client.js';
 import { FuelType, FuelPriceHistory } from '../../types/index.js';
 import { Badge } from '../../components/common/Badge.js';
 import { Modal } from '../../components/common/Modal.js';
 import { EmptyState } from '../../components/common/EmptyState.js';
+import { CardSkeleton, TableSkeleton } from '../../components/common/Skeleton.js';
 
 export const PricingPage: React.FC = () => {
   const [fuels, setFuels] = useState<FuelType[]>([]);
@@ -19,25 +20,29 @@ export const PricingPage: React.FC = () => {
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const fetchData = async () => {
+  const fetchData = async (force = false, signal?: AbortSignal) => {
     setLoading(true);
     setError(null);
     try {
       const [fuelData, historyData] = await Promise.all([
-        api.get<FuelType[]>('/fuels'),
-        api.get<FuelPriceHistory[]>('/fuels/prices/history')
+        api.get<FuelType[]>('/fuels', { force, signal }),
+        api.get<FuelPriceHistory[]>('/fuels/prices/history', { force, signal })
       ]);
+      if (signal?.aborted) return;
       setFuels(fuelData);
       setHistory(historyData);
     } catch (err: any) {
+      if (isAbortError(err)) return;
       setError(err.message || 'Failed to load pricing data.');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchData();
+    const controller = new AbortController();
+    fetchData(false, controller.signal);
+    return () => controller.abort();
   }, []);
 
   const openPriceModal = (fuel: FuelType) => {
@@ -65,11 +70,11 @@ export const PricingPage: React.FC = () => {
     }
   };
 
-  if (loading) {
+  if (loading && fuels.length === 0) {
     return (
-      <div className="flex items-center justify-center h-64 text-slate-400 gap-2">
-        <RefreshCw className="w-5 h-5 animate-spin text-sky-600" />
-        <span className="text-xs font-medium">Fetching active fuel rates and history...</span>
+      <div className="space-y-4">
+        <CardSkeleton count={3} />
+        <TableSkeleton rows={4} />
       </div>
     );
   }
@@ -86,7 +91,7 @@ export const PricingPage: React.FC = () => {
         </div>
 
         <button
-          onClick={fetchData}
+          onClick={() => fetchData(true)}
           className="p-2 text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 shadow-xs self-start"
         >
           <RefreshCw className="w-4 h-4 text-slate-400" />

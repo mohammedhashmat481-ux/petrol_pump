@@ -1,4 +1,4 @@
-import React, { useState, useEffect, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, Suspense, lazy } from 'react';
 import {
   Layers,
   AlertTriangle,
@@ -18,7 +18,7 @@ import {
   Truck,
   Building2
 } from 'lucide-react';
-import { api } from '../../api/client.js';
+import { api, isAbortError } from '../../api/client.js';
 import {
   TankStockSummary,
   StockLedgerEntry,
@@ -73,38 +73,55 @@ export const StockPage: React.FC = () => {
   // Ledger Filter
   const [ledgerFilterTank, setLedgerFilterTank] = useState('');
 
-  const loadData = async () => {
+  const loadData = useCallback(async (force = false, signal?: AbortSignal) => {
     try {
       setLoading(true);
       setError(null);
 
-      const [summaryRes, tankRes, ledgerRes, dipRes, adjRes] = await Promise.all([
-        api.get<TankStockSummary[]>('/stock/summary'),
-        api.get<Tank[]>('/tanks'),
-        api.get<{ entries: StockLedgerEntry[] }>('/stock/ledger?limit=50'),
-        api.get<TankDipReading[]>('/stock/dip-readings'),
-        api.get<StockAdjustment[]>('/stock/adjustments')
+      const [summaryRes, tankRes, dipRes, adjRes] = await Promise.all([
+        api.get<TankStockSummary[]>('/stock/summary', { force, signal }),
+        api.get<Tank[]>('/tanks', { force, signal }),
+        api.get<TankDipReading[]>('/stock/dip-readings', { force, signal }),
+        api.get<StockAdjustment[]>('/stock/adjustments', { force, signal })
       ]);
 
+      if (signal?.aborted) return;
       setSummaries(summaryRes || []);
       setTanks(tankRes || []);
       if (tankRes && tankRes.length > 0 && !selectedTankId) {
         setSelectedTankId(tankRes[0].id);
         setAdjTankId(tankRes[0].id);
       }
-      setLedgerEntries(ledgerRes?.entries || []);
       setDipReadings(dipRes || []);
       setAdjustments(adjRes || []);
     } catch (err: any) {
+      if (isAbortError(err)) return;
       setError(err.message || 'Failed to load stock inventory data');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
-  };
+  }, [selectedTankId]);
 
   useEffect(() => {
-    loadData();
+    const controller = new AbortController();
+    loadData(false, controller.signal);
+    return () => controller.abort();
   }, []);
+
+  // Lazy-load stock ledger only when user opens Stock Log tab
+  useEffect(() => {
+    if (activeTab !== 'ledger') return;
+    const controller = new AbortController();
+    api
+      .get<{ entries: StockLedgerEntry[] }>('/stock/ledger?limit=50', { signal: controller.signal })
+      .then((res) => {
+        if (!controller.signal.aborted) setLedgerEntries(res?.entries || []);
+      })
+      .catch((err) => {
+        if (!isAbortError(err)) console.error('Failed to load stock ledger', err);
+      });
+    return () => controller.abort();
+  }, [activeTab]);
 
   // Live DIP calibration preview calculation
   useEffect(() => {
@@ -215,9 +232,18 @@ export const StockPage: React.FC = () => {
     }
   };
 
-  const filteredLedger = ledgerFilterTank
-    ? ledgerEntries.filter((e) => e.tankId === ledgerFilterTank)
-    : ledgerEntries;
+  const filteredLedger = useMemo(
+    () => (ledgerFilterTank ? ledgerEntries.filter((e) => e.tankId === ledgerFilterTank) : ledgerEntries),
+    [ledgerEntries, ledgerFilterTank]
+  );
+
+  if (loading && summaries.length === 0) {
+    return (
+      <div className="space-y-4">
+        <CardSkeleton count={4} />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -235,7 +261,7 @@ export const StockPage: React.FC = () => {
 
         <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={loadData}
+            onClick={() => loadData(true)}
             disabled={loading}
             className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors shadow-2xs"
           >

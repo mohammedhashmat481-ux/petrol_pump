@@ -124,40 +124,56 @@ router.get('/worker-context', async (req: Request, res: Response, next: NextFunc
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
-    // 1. Fetch employee record with shift assignments
-    const employee = await prisma.user.findUnique({
-      where: { id: workerId },
-      include: {
-        shiftAssignments: {
-          include: { shift: true }
+    const [employee, initialSession, attendance] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: workerId },
+        select: {
+          id: true,
+          fullName: true,
+          role: true,
+          designation: true,
+          shiftAssignments: {
+            include: { shift: true }
+          }
         }
-      }
-    });
+      }),
+      prisma.shiftSession.findFirst({
+        where: {
+          status: { in: ['SCHEDULED', 'STARTED', 'REJECTED'] }
+        },
+        include: {
+          shiftMaster: true,
+          workerAssignments: {
+            include: { dispenser: true }
+          },
+          readings: {
+            include: {
+              nozzle: {
+                include: {
+                  fuelType: true,
+                  dispenser: true,
+                  tank: { select: { id: true, name: true, identifier: true, fuelTypeId: true } }
+                }
+              }
+            }
+          }
+        },
+        orderBy: { createdAt: 'desc' }
+      }),
+      prisma.employeeAttendance.findFirst({
+        where: {
+          employeeId: workerId,
+          attendanceDate: today
+        },
+        select: { status: true, checkInTime: true }
+      })
+    ]);
 
     if (!employee) {
       throw new NotFoundError('Employee record not found');
     }
 
-    // 2. Find or dynamically initialize today's active ShiftSession
-    let currentSession = await prisma.shiftSession.findFirst({
-      where: {
-        status: { in: ['SCHEDULED', 'STARTED', 'REJECTED'] }
-      },
-      include: {
-        shiftMaster: true,
-        workerAssignments: {
-          include: { dispenser: true }
-        },
-        readings: {
-          include: {
-            nozzle: {
-              include: { fuelType: true, dispenser: true, tank: true }
-            }
-          }
-        }
-      },
-      orderBy: { createdAt: 'desc' }
-    });
+    let currentSession: any = initialSession;
 
     // If no active session exists, find the default active shift master to initiate one
     if (!currentSession) {
@@ -185,7 +201,11 @@ router.get('/worker-context', async (req: Request, res: Response, next: NextFunc
           readings: {
             include: {
               nozzle: {
-                include: { fuelType: true, dispenser: true, tank: true }
+                include: {
+                  fuelType: true,
+                  dispenser: true,
+                  tank: { select: { id: true, name: true, identifier: true, fuelTypeId: true } }
+                }
               }
             }
           }
@@ -194,8 +214,7 @@ router.get('/worker-context', async (req: Request, res: Response, next: NextFunc
     }
 
     // 3. Find assigned machines and nozzles for this worker
-    // Look up assignment in session or fallback to station dispensers
-    let workerMachines = currentSession.workerAssignments.filter((wa) => wa.attendantId === workerId);
+    let workerMachines = currentSession.workerAssignments.filter((wa: any) => wa.attendantId === workerId);
 
     // If no explicit session assignment, default to all active machines so worker is never blocked
     if (workerMachines.length === 0) {
@@ -204,32 +223,34 @@ router.get('/worker-context', async (req: Request, res: Response, next: NextFunc
         include: {
           nozzles: {
             where: { status: 'ACTIVE' },
-            include: { fuelType: true, tank: true }
+            select: { id: true }
           }
         }
       });
 
-      // Create automatic assignment for the active worker
-      for (const m of allActiveMachines) {
-        await prisma.shiftSessionWorkerAssignment.upsert({
-          where: {
-            shiftSessionId_attendantId_dispenserId: {
+      // Create automatic assignments concurrently
+      await Promise.all(
+        allActiveMachines.map((m) =>
+          prisma.shiftSessionWorkerAssignment.upsert({
+            where: {
+              shiftSessionId_attendantId_dispenserId: {
+                shiftSessionId: currentSession.id,
+                attendantId: workerId,
+                dispenserId: m.id
+              }
+            },
+            update: {
+              nozzleIds: m.nozzles.map((n) => n.id)
+            },
+            create: {
               shiftSessionId: currentSession.id,
               attendantId: workerId,
-              dispenserId: m.id
+              dispenserId: m.id,
+              nozzleIds: m.nozzles.map((n) => n.id)
             }
-          },
-          update: {
-            nozzleIds: m.nozzles.map((n) => n.id)
-          },
-          create: {
-            shiftSessionId: currentSession.id,
-            attendantId: workerId,
-            dispenserId: m.id,
-            nozzleIds: m.nozzles.map((n) => n.id)
-          }
-        });
-      }
+          })
+        )
+      );
 
       // Re-fetch current session with assignments
       currentSession = await prisma.shiftSession.findUnique({
@@ -242,20 +263,24 @@ router.get('/worker-context', async (req: Request, res: Response, next: NextFunc
           readings: {
             include: {
               nozzle: {
-                include: { fuelType: true, dispenser: true, tank: true }
+                include: {
+                  fuelType: true,
+                  dispenser: true,
+                  tank: { select: { id: true, name: true, identifier: true, fuelTypeId: true } }
+                }
               }
             }
           }
         }
-      }) as any;
+      });
     }
 
     // 4. Determine nozzles assigned to worker
     const assignedNozzleIds = (currentSession?.workerAssignments || [])
-      .filter((wa) => wa.attendantId === workerId)
-      .flatMap((wa) => wa.nozzleIds);
+      .filter((wa: any) => wa.attendantId === workerId)
+      .flatMap((wa: any) => wa.nozzleIds);
 
-    // 5. Fetch all active nozzles and their previous approved closing readings
+    // 5. Fetch all active nozzles (slim tank projection)
     const allNozzles = await prisma.nozzle.findMany({
       where: {
         ...(assignedNozzleIds.length > 0 ? { id: { in: assignedNozzleIds } } : {}),
@@ -264,105 +289,116 @@ router.get('/worker-context', async (req: Request, res: Response, next: NextFunc
       include: {
         fuelType: true,
         dispenser: true,
-        tank: true
+        tank: { select: { id: true, name: true, identifier: true, currentStockLiters: true } }
       },
       orderBy: [{ dispenser: { machineNumber: 'asc' } }, { nozzleNumber: 'asc' }]
     });
 
-    // 6. Build nozzle opening checklist
-    const nozzleChecklist = await Promise.all(
-      allNozzles.map(async (nozzle) => {
-        // Check if there is an unapproved previous shift reading for this nozzle
-        const pendingReading = await prisma.nozzleShiftReading.findFirst({
-          where: {
-            nozzleId: nozzle.id,
-            ...(currentSession?.id ? { shiftSessionId: { not: currentSession.id } } : {}),
-            shiftSession: {
-              status: { in: ['SUBMITTED', 'UNDER_VERIFICATION'] }
-            }
-          },
-          include: {
-            shiftSession: {
-              include: { shiftMaster: true, openedBy: true }
+    // 6. Batch-load latest pending & approved readings across all nozzles in 2 queries (eliminates 2*N N+1 queries)
+    const activeNozzleIds = allNozzles.map((n) => n.id);
+    const excludeCurrent = currentSession?.id ? { shiftSessionId: { not: currentSession.id } } : {};
+
+    const [pendingList, approvedList] = activeNozzleIds.length > 0
+      ? await Promise.all([
+          prisma.nozzleShiftReading.findMany({
+            where: {
+              nozzleId: { in: activeNozzleIds },
+              ...excludeCurrent,
+              shiftSession: { status: { in: ['SUBMITTED', 'UNDER_VERIFICATION'] } }
             },
-            attendant: true
-          },
-          orderBy: { createdAt: 'desc' }
-        });
-
-        // Fetch last approved or closed closing reading
-        const lastApprovedReading = await prisma.nozzleShiftReading.findFirst({
-          where: {
-            nozzleId: nozzle.id,
-            ...(currentSession?.id ? { shiftSessionId: { not: currentSession.id } } : {}),
-            shiftSession: {
-              status: { in: ['APPROVED', 'CLOSED'] }
-            }
-          },
-          include: {
-            shiftSession: {
-              include: { shiftMaster: true, openedBy: true, approvedBy: true }
+            select: {
+              nozzleId: true,
+              shiftSessionId: true,
+              attendantId: true,
+              closingMeter: true,
+              createdAt: true,
+              shiftSession: {
+                select: {
+                  status: true,
+                  shiftMaster: { select: { name: true } }
+                }
+              },
+              attendant: { select: { id: true, fullName: true } }
             },
-            attendant: true
-          },
-          orderBy: [{ shiftSession: { approvedAt: 'desc' } }, { createdAt: 'desc' }]
-        });
+            orderBy: { createdAt: 'desc' }
+          }),
+          prisma.nozzleShiftReading.findMany({
+            where: {
+              nozzleId: { in: activeNozzleIds },
+              ...excludeCurrent,
+              shiftSession: { status: { in: ['APPROVED', 'CLOSED'] } }
+            },
+            select: {
+              nozzleId: true,
+              shiftSessionId: true,
+              attendantId: true,
+              closingMeter: true,
+              createdAt: true,
+              shiftSession: {
+                select: {
+                  status: true,
+                  approvedAt: true,
+                  closedAt: true,
+                  shiftMaster: { select: { name: true } }
+                }
+              },
+              attendant: { select: { id: true, fullName: true } }
+            },
+            orderBy: [{ shiftSession: { approvedAt: 'desc' } }, { createdAt: 'desc' }]
+          })
+        ])
+      : [[], []];
 
-        const previousWorkerName = lastApprovedReading
-          ? lastApprovedReading.attendant.fullName
-          : (pendingReading ? pendingReading.attendant.fullName : 'Initial Setup');
-        const previousShiftName = lastApprovedReading
-          ? lastApprovedReading.shiftSession.shiftMaster.name
-          : (pendingReading ? pendingReading.shiftSession.shiftMaster.name : 'Initial Setup');
-        const previousClosingReading = lastApprovedReading
-          ? Number(lastApprovedReading.closingMeter)
-          : Number(nozzle.currentMeterReading);
-        const suggestedMeter = previousClosingReading;
+    const pendingMap = new Map<string, (typeof pendingList)[number]>();
+    for (const item of pendingList) {
+      if (!pendingMap.has(item.nozzleId)) pendingMap.set(item.nozzleId, item);
+    }
 
-        const handoverData = {
-          previousWorkerId: lastApprovedReading?.attendantId || null,
-          previousWorkerName,
-          previousShiftId: lastApprovedReading?.shiftSessionId || null,
-          previousShiftName,
-          previousShiftStatus: lastApprovedReading?.shiftSession.status || null,
-          previousClosingReading,
-          suggestedOpeningReading: suggestedMeter,
-          currentWorkerId: employee.id,
-          currentWorkerName: employee.fullName,
-          currentShiftName: currentSession?.shiftMaster?.name || 'Assigned Shift',
-          isPreviousShiftPendingApproval: Boolean(pendingReading),
-          pendingShiftSessionId: pendingReading?.shiftSessionId || null,
-          pendingShiftName: pendingReading?.shiftSession.shiftMaster.name || null,
-          pendingWorkerName: pendingReading?.attendant.fullName || null,
-          lastApprovedAt: lastApprovedReading?.shiftSession.approvedAt || lastApprovedReading?.shiftSession.closedAt || null
-        };
+    const approvedMap = new Map<string, (typeof approvedList)[number]>();
+    for (const item of approvedList) {
+      if (!approvedMap.has(item.nozzleId)) approvedMap.set(item.nozzleId, item);
+    }
 
-        // Find existing reading in current session
-        const existingReading = currentSession?.readings.find((r) => r.nozzleId === nozzle.id);
+    const nozzleChecklist = allNozzles.map((nozzle) => {
+      const pendingReading = pendingMap.get(nozzle.id) || null;
+      const lastApprovedReading = approvedMap.get(nozzle.id) || null;
 
-        if (existingReading && existingReading.openingConfirmed) {
-          return {
-            nozzleId: nozzle.id,
-            nozzleNumber: nozzle.nozzleNumber,
-            machineNumber: nozzle.dispenser.machineNumber,
-            dispenserId: nozzle.dispenser.id,
-            fuelName: nozzle.fuelType.name,
-            fuelCode: nozzle.fuelType.code,
-            fuelPrice: Number(nozzle.fuelType.currentPrice),
-            tankName: nozzle.tank.name,
-            tankIdentifier: nozzle.tank.identifier,
-            suggestedOpeningMeter: Number(existingReading.openingMeter),
-            openingConfirmed: existingReading.openingConfirmed,
-            openingConfirmedAt: existingReading.openingConfirmedAt,
-            currentClosingMeter: Number(existingReading.closingMeter),
-            testingLiters: Number(existingReading.testingLiters),
-            meterDifference: Number(existingReading.meterDifference),
-            netDispensedLiters: Number(existingReading.netDispensedLiters),
-            grossAmount: Number(existingReading.grossAmount),
-            handover: handoverData
-          };
-        }
+      const previousWorkerName = lastApprovedReading
+        ? lastApprovedReading.attendant.fullName
+        : pendingReading
+        ? pendingReading.attendant.fullName
+        : 'Initial Setup';
+      const previousShiftName = lastApprovedReading
+        ? lastApprovedReading.shiftSession.shiftMaster.name
+        : pendingReading
+        ? pendingReading.shiftSession.shiftMaster.name
+        : 'Initial Setup';
+      const previousClosingReading = lastApprovedReading
+        ? Number(lastApprovedReading.closingMeter)
+        : Number(nozzle.currentMeterReading);
+      const suggestedMeter = previousClosingReading;
 
+      const handoverData = {
+        previousWorkerId: lastApprovedReading?.attendantId || null,
+        previousWorkerName,
+        previousShiftId: lastApprovedReading?.shiftSessionId || null,
+        previousShiftName,
+        previousShiftStatus: lastApprovedReading?.shiftSession.status || null,
+        previousClosingReading,
+        suggestedOpeningReading: suggestedMeter,
+        currentWorkerId: employee.id,
+        currentWorkerName: employee.fullName,
+        currentShiftName: currentSession?.shiftMaster?.name || 'Assigned Shift',
+        isPreviousShiftPendingApproval: Boolean(pendingReading),
+        pendingShiftSessionId: pendingReading?.shiftSessionId || null,
+        pendingShiftName: pendingReading?.shiftSession.shiftMaster.name || null,
+        pendingWorkerName: pendingReading?.attendant.fullName || null,
+        lastApprovedAt: lastApprovedReading?.shiftSession.approvedAt || lastApprovedReading?.shiftSession.closedAt || null
+      };
+
+      const existingReading = currentSession?.readings.find((r: any) => r.nozzleId === nozzle.id);
+
+      if (existingReading && existingReading.openingConfirmed) {
         return {
           nozzleId: nozzle.id,
           nozzleNumber: nozzle.nozzleNumber,
@@ -373,25 +409,38 @@ router.get('/worker-context', async (req: Request, res: Response, next: NextFunc
           fuelPrice: Number(nozzle.fuelType.currentPrice),
           tankName: nozzle.tank.name,
           tankIdentifier: nozzle.tank.identifier,
-          suggestedOpeningMeter: suggestedMeter,
-          openingConfirmed: false,
-          openingConfirmedAt: null,
-          currentClosingMeter: suggestedMeter,
-          testingLiters: 0,
-          meterDifference: 0,
-          netDispensedLiters: 0,
-          grossAmount: 0,
+          suggestedOpeningMeter: Number(existingReading.openingMeter),
+          openingConfirmed: existingReading.openingConfirmed,
+          openingConfirmedAt: existingReading.openingConfirmedAt,
+          currentClosingMeter: Number(existingReading.closingMeter),
+          testingLiters: Number(existingReading.testingLiters),
+          meterDifference: Number(existingReading.meterDifference),
+          netDispensedLiters: Number(existingReading.netDispensedLiters),
+          grossAmount: Number(existingReading.grossAmount),
           handover: handoverData
         };
-      })
-    );
-
-    // 7. Check attendance status for today
-    const attendance = await prisma.employeeAttendance.findFirst({
-      where: {
-        employeeId: workerId,
-        attendanceDate: today
       }
+
+      return {
+        nozzleId: nozzle.id,
+        nozzleNumber: nozzle.nozzleNumber,
+        machineNumber: nozzle.dispenser.machineNumber,
+        dispenserId: nozzle.dispenser.id,
+        fuelName: nozzle.fuelType.name,
+        fuelCode: nozzle.fuelType.code,
+        fuelPrice: Number(nozzle.fuelType.currentPrice),
+        tankName: nozzle.tank.name,
+        tankIdentifier: nozzle.tank.identifier,
+        suggestedOpeningMeter: suggestedMeter,
+        openingConfirmed: false,
+        openingConfirmedAt: null,
+        currentClosingMeter: suggestedMeter,
+        testingLiters: 0,
+        meterDifference: 0,
+        netDispensedLiters: 0,
+        grossAmount: 0,
+        handover: handoverData
+      };
     });
 
     return sendSuccess(
@@ -1825,7 +1874,11 @@ router.get('/sessions/:id', async (req: Request, res: Response, next: NextFuncti
         readings: {
           include: {
             nozzle: {
-              include: { fuelType: true, dispenser: true, tank: true }
+              include: {
+                fuelType: true,
+                dispenser: true,
+                tank: { select: { id: true, name: true, identifier: true, currentStockLiters: true } }
+              }
             },
             revisions: {
               include: { changedBy: { select: { fullName: true } } }

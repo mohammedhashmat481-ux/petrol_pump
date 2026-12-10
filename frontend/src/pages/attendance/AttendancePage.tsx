@@ -26,7 +26,7 @@ import {
   X,
   Users
 } from 'lucide-react';
-import { api } from '../../api/client.js';
+import { api, isAbortError } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.js';
 import {
   EmployeeAttendanceRecord,
@@ -43,6 +43,7 @@ import {
 import { Badge } from '../../components/common/Badge.js';
 import { Modal } from '../../components/common/Modal.js';
 import { EmptyState } from '../../components/common/EmptyState.js';
+import { TableSkeleton } from '../../components/common/Skeleton.js';
 
 const EmployeesPage = lazy(() =>
   import('../employees/EmployeesPage.js').then((m) => ({ default: m.EmployeesPage }))
@@ -158,25 +159,36 @@ export const AttendancePage: React.FC = () => {
     }
   };
 
-  // Fetch data per tab
+  // Fetch data per tab with debounced search & cancellation
   useEffect(() => {
-    if (activeTab === 'daily') fetchDailyAttendance();
-    else if (activeTab === 'monthly') fetchMonthlyAttendance();
-    else if (activeTab === 'schedules') fetchSchedules();
-    else if (activeTab === 'leaves') fetchLeaves();
-    else if (activeTab === 'reports') fetchReports();
+    const controller = new AbortController();
+    const timer = setTimeout(
+      () => {
+        if (activeTab === 'daily') fetchDailyAttendance(controller.signal);
+        else if (activeTab === 'monthly') fetchMonthlyAttendance(controller.signal);
+        else if (activeTab === 'schedules') fetchSchedules(controller.signal);
+        else if (activeTab === 'leaves') fetchLeaves(controller.signal);
+        else if (activeTab === 'reports') fetchReports(controller.signal);
+      },
+      activeTab === 'daily' && searchQuery ? 300 : 0
+    );
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [
     activeTab,
     selectedDate,
     selectedShift,
     selectedStatus,
+    searchQuery,
     selectedMonth,
     selectedYear,
     leaveStatusFilter,
     reportType
   ]);
 
-  const fetchDailyAttendance = async () => {
+  const fetchDailyAttendance = async (signal?: AbortSignal) => {
     setLoading(true);
     setError(null);
     try {
@@ -187,67 +199,73 @@ export const AttendancePage: React.FC = () => {
       if (searchQuery) params.append('search', searchQuery);
 
       const qs = params.toString() ? `?${params.toString()}` : '';
-      const res = await api.get<AttendanceDailyResponse>(`/attendance${qs}`);
-      setDailyData(res);
+      const res = await api.get<AttendanceDailyResponse>(`/attendance${qs}`, { signal });
+      if (!signal?.aborted) setDailyData(res);
     } catch (err: any) {
+      if (isAbortError(err)) return;
       setError(err.message || 'Failed to load daily attendance');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   };
 
-  const fetchMonthlyAttendance = async () => {
+  const fetchMonthlyAttendance = async (signal?: AbortSignal) => {
     setLoading(true);
     setError(null);
     try {
       const res = await api.get<AttendanceMonthlyResponse>(
-        `/attendance/monthly?month=${selectedMonth}&year=${selectedYear}`
+        `/attendance/monthly?month=${selectedMonth}&year=${selectedYear}`,
+        { signal }
       );
-      setMonthlyData(res);
+      if (!signal?.aborted) setMonthlyData(res);
     } catch (err: any) {
+      if (isAbortError(err)) return;
       setError(err.message || 'Failed to load monthly attendance');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   };
 
-  const fetchSchedules = async () => {
+  const fetchSchedules = async (signal?: AbortSignal) => {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.get<EmployeeScheduleRecord[]>('/attendance/schedules');
-      setSchedules(res);
+      const res = await api.get<EmployeeScheduleRecord[]>('/attendance/schedules', { signal });
+      if (!signal?.aborted) setSchedules(res);
     } catch (err: any) {
+      if (isAbortError(err)) return;
       setError(err.message || 'Failed to load employee schedules');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   };
 
-  const fetchLeaves = async () => {
+  const fetchLeaves = async (signal?: AbortSignal) => {
     setLoading(true);
     setError(null);
     try {
       const qs = leaveStatusFilter !== 'ALL' ? `?status=${leaveStatusFilter}` : '';
-      const res = await api.get<LeaveRequestRecord[]>(`/attendance/leave${qs}`);
-      setLeaves(res);
+      const res = await api.get<LeaveRequestRecord[]>(`/attendance/leave${qs}`, { signal });
+      if (!signal?.aborted) setLeaves(res);
     } catch (err: any) {
+      if (isAbortError(err)) return;
       setError(err.message || 'Failed to load leaves');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   };
 
-  const fetchReports = async () => {
+  const fetchReports = async (signal?: AbortSignal) => {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.get<any>(`/attendance/reports?type=${reportType}`);
-      setReportData(res);
+      const res = await api.get<any>(`/attendance/reports?type=${reportType}`, { signal });
+      if (!signal?.aborted) setReportData(res);
     } catch (err: any) {
+      if (isAbortError(err)) return;
       setError(err.message || 'Failed to generate report');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   };
 
@@ -761,8 +779,8 @@ export const AttendancePage: React.FC = () => {
                 <tbody className="divide-y divide-slate-100">
                   {loading ? (
                     <tr>
-                      <td colSpan={9} className="py-12 text-center text-slate-400">
-                        Loading daily attendance logs...
+                      <td colSpan={9} className="p-4">
+                        <TableSkeleton rows={5} />
                       </td>
                     </tr>
                   ) : dailyData?.records.length === 0 ? (

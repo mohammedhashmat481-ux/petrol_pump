@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -32,9 +32,45 @@ import {
   Download
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.js';
-import { api } from '../../api/client.js';
+import { api, isAbortError } from '../../api/client.js';
 import { DashboardStats, DiscrepancyStats } from '../../types/index.js';
 import { Badge } from '../common/Badge.js';
+
+const LiveClock: React.FC = React.memo(() => {
+  const [time, setTime] = useState<string>(() =>
+    new Date().toLocaleTimeString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true
+    })
+  );
+
+  useEffect(() => {
+    const updateClock = () => {
+      setTime(
+        new Date().toLocaleTimeString('en-IN', {
+          timeZone: 'Asia/Kolkata',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: true
+        })
+      );
+    };
+    const interval = setInterval(updateClock, 1000);
+    return () => clearInterval(interval);
+  }, []);
+
+  return (
+    <div className="hidden md:flex items-center gap-1.5 text-xs font-mono bg-[#F5F7FA] px-2.5 py-1.5 rounded-md text-[#243447] border border-[#E3E8EF]">
+      <Clock className="w-3.5 h-3.5 text-[#718096]" />
+      <span>{time}</span>
+    </div>
+  );
+});
+LiveClock.displayName = 'LiveClock';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -47,7 +83,6 @@ export const AppLayout: React.FC = () => {
   const location = useLocation();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [discrepancyStats, setDiscrepancyStats] = useState<DiscrepancyStats | null>(null);
-  const [currentTime, setCurrentTime] = useState<string>('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
@@ -77,107 +112,118 @@ export const AppLayout: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    const fetchQuickStats = async () => {
+    const controller = new AbortController();
+
+    const fetchQuickStats = async (force = false) => {
       try {
         const canViewDiscrepancies = user?.role === 'OWNER' || user?.role === 'MANAGER';
         const [dashData, discData] = await Promise.all([
-          api.get<DashboardStats>('/dashboard/stats'),
+          api.get<DashboardStats>('/dashboard/stats', { signal: controller.signal, force }),
           canViewDiscrepancies
-            ? api.get<DiscrepancyStats>('/discrepancies/stats').catch(() => null)
+            ? api
+                .get<DiscrepancyStats>('/discrepancies/stats', { signal: controller.signal, force })
+                .catch((err) => {
+                  if (isAbortError(err)) throw err;
+                  return null;
+                })
             : Promise.resolve(null)
         ]);
-        setStats(dashData);
-        if (discData) setDiscrepancyStats(discData);
+        if (!controller.signal.aborted) {
+          setStats(dashData);
+          if (discData) setDiscrepancyStats(discData);
+        }
       } catch (e) {
+        if (isAbortError(e)) return;
         console.error('Failed to load quick layout stats:', e);
       }
     };
-    fetchQuickStats();
 
-    const updateClock = () => {
-      const now = new Date();
-      setCurrentTime(
-        now.toLocaleTimeString('en-IN', {
-          timeZone: 'Asia/Kolkata',
-          hour: '2-digit',
-          minute: '2-digit',
-          second: '2-digit',
-          hour12: true
-        })
-      );
+    fetchQuickStats(false);
+
+    const handleStatsUpdated = () => {
+      fetchQuickStats(true);
     };
-    updateClock();
-    const interval = setInterval(updateClock, 1000);
+    window.addEventListener('ppms:stats-updated', handleStatsUpdated);
 
-    return () => clearInterval(interval);
+    return () => {
+      controller.abort();
+      window.removeEventListener('ppms:stats-updated', handleStatsUpdated);
+    };
   }, [user?.role]);
 
-  const handleLogout = () => {
+  const handleLogout = useCallback(() => {
     logout();
     navigate('/login');
-  };
+  }, [logout, navigate]);
 
-  const handleInstallPwa = async () => {
+  const handleInstallPwa = useCallback(async () => {
     if (!installPrompt) return;
     await installPrompt.prompt();
     const choice = await installPrompt.userChoice;
     if (choice.outcome === 'accepted') {
       setInstallPrompt(null);
     }
-  };
+  }, [installPrompt]);
 
   type Role = 'OWNER' | 'MANAGER' | 'WORKER';
   const isWorker = user?.role === 'WORKER';
   const isManager = user?.role === 'MANAGER';
-  const navItems: {
-    label: string;
-    path: string;
-    icon: React.ComponentType<{ className?: string }>;
-    roles: Role[];
-    highlight?: boolean;
-    count?: number;
-  }[] = [
-    { label: 'Home', path: '/', icon: LayoutDashboard, roles: ['OWNER', 'MANAGER', 'WORKER'] },
-    { label: "Today's Business", path: '/owner-summary', icon: Briefcase, roles: ['OWNER'], highlight: true },
-    { label: 'Meter & Sales', path: '/daily-sales', icon: Gauge, roles: ['WORKER'], highlight: true },
-    { label: 'Shifts & Sales', path: '/shift-sessions', icon: ClipboardCheck, roles: ['OWNER', 'MANAGER'], highlight: isManager },
-    { label: 'Credit (Udhaar)', path: '/credit', icon: Receipt, roles: ['OWNER', 'MANAGER', 'WORKER'] },
-    { label: 'Expenses', path: '/expenses', icon: FileText, roles: ['OWNER', 'MANAGER', 'WORKER'] },
-    { label: 'Stock & Tankers', path: '/stock', icon: Layers, roles: ['OWNER', 'MANAGER'] },
-    { label: isWorker ? 'Attendance' : 'Staff & Attendance', path: '/attendance', icon: UserCheck, roles: ['OWNER', 'MANAGER', 'WORKER'], highlight: isWorker },
-    { label: 'Alerts', path: '/discrepancies', icon: ShieldAlert, roles: ['OWNER', 'MANAGER'], highlight: true, count: discrepancyStats?.totalOpen },
-    { label: 'Reports & History', path: '/reports', icon: BarChart3, roles: ['OWNER', 'MANAGER'] },
-    { label: 'Pump Setup', path: '/settings', icon: Settings, roles: ['OWNER'] }
-  ];
+  const openAlertsCount = discrepancyStats?.totalOpen;
 
-  const visibleNavItems = navItems.filter((item) => user?.role && item.roles.includes(user.role));
+  const visibleNavItems = useMemo(() => {
+    const navItems: {
+      label: string;
+      path: string;
+      icon: React.ComponentType<{ className?: string }>;
+      roles: Role[];
+      highlight?: boolean;
+      count?: number;
+    }[] = [
+      { label: 'Home', path: '/', icon: LayoutDashboard, roles: ['OWNER', 'MANAGER', 'WORKER'] },
+      { label: "Today's Business", path: '/owner-summary', icon: Briefcase, roles: ['OWNER'], highlight: true },
+      { label: 'Meter & Sales', path: '/daily-sales', icon: Gauge, roles: ['WORKER'], highlight: true },
+      { label: 'Shifts & Sales', path: '/shift-sessions', icon: ClipboardCheck, roles: ['OWNER', 'MANAGER'], highlight: isManager },
+      { label: 'Credit (Udhaar)', path: '/credit', icon: Receipt, roles: ['OWNER', 'MANAGER', 'WORKER'] },
+      { label: 'Expenses', path: '/expenses', icon: FileText, roles: ['OWNER', 'MANAGER', 'WORKER'] },
+      { label: 'Stock & Tankers', path: '/stock', icon: Layers, roles: ['OWNER', 'MANAGER'] },
+      { label: isWorker ? 'Attendance' : 'Staff & Attendance', path: '/attendance', icon: UserCheck, roles: ['OWNER', 'MANAGER', 'WORKER'], highlight: isWorker },
+      { label: 'Alerts', path: '/discrepancies', icon: ShieldAlert, roles: ['OWNER', 'MANAGER'], highlight: true, count: openAlertsCount },
+      { label: 'Reports & History', path: '/reports', icon: BarChart3, roles: ['OWNER', 'MANAGER'] },
+      { label: 'Pump Setup', path: '/settings', icon: Settings, roles: ['OWNER'] }
+    ];
+    return navItems.filter((item) => user?.role && item.roles.includes(user.role));
+  }, [user?.role, isWorker, isManager, openAlertsCount]);
 
-  const mobileQuickTabs = isWorker
-    ? [
-        { label: 'Home', path: '/', icon: LayoutDashboard },
-        { label: 'Meter', path: '/daily-sales', icon: Gauge },
-        { label: 'Udhaar', path: '/credit', icon: Receipt },
-        { label: 'Expense', path: '/expenses', icon: FileText },
-        { label: 'Attendance', path: '/attendance', icon: UserCheck }
-      ]
-    : isManager
-    ? [
-        { label: 'Home', path: '/', icon: LayoutDashboard },
-        { label: 'Shifts', path: '/shift-sessions', icon: ClipboardCheck },
-        { label: 'Stock', path: '/stock', icon: Layers },
-        { label: 'Alerts', path: '/discrepancies', icon: ShieldAlert },
-        { label: 'Reports', path: '/reports', icon: BarChart3 }
-      ]
-    : [
-        { label: 'Home', path: '/', icon: LayoutDashboard },
-        { label: 'Business', path: '/owner-summary', icon: Briefcase },
-        { label: 'Shifts', path: '/shift-sessions', icon: ClipboardCheck },
-        { label: 'Stock', path: '/stock', icon: Layers },
-        { label: 'Setup', path: '/settings', icon: Settings }
-      ];
+  const mobileQuickTabs = useMemo(
+    () =>
+      isWorker
+        ? [
+            { label: 'Home', path: '/', icon: LayoutDashboard },
+            { label: 'Meter', path: '/daily-sales', icon: Gauge },
+            { label: 'Udhaar', path: '/credit', icon: Receipt },
+            { label: 'Expense', path: '/expenses', icon: FileText },
+            { label: 'Attendance', path: '/attendance', icon: UserCheck }
+          ]
+        : isManager
+        ? [
+            { label: 'Home', path: '/', icon: LayoutDashboard },
+            { label: 'Shifts', path: '/shift-sessions', icon: ClipboardCheck },
+            { label: 'Stock', path: '/stock', icon: Layers },
+            { label: 'Alerts', path: '/discrepancies', icon: ShieldAlert },
+            { label: 'Reports', path: '/reports', icon: BarChart3 }
+          ]
+        : [
+            { label: 'Home', path: '/', icon: LayoutDashboard },
+            { label: 'Business', path: '/owner-summary', icon: Briefcase },
+            { label: 'Shifts', path: '/shift-sessions', icon: ClipboardCheck },
+            { label: 'Stock', path: '/stock', icon: Layers },
+            { label: 'Setup', path: '/settings', icon: Settings }
+          ],
+    [isWorker, isManager]
+  );
 
-  const petrol = stats?.fuels.find((f) => f.code === 'MS');
-  const diesel = stats?.fuels.find((f) => f.code === 'HSD');
+  const petrol = useMemo(() => stats?.fuels.find((f) => f.code === 'MS'), [stats]);
+  const diesel = useMemo(() => stats?.fuels.find((f) => f.code === 'HSD'), [stats]);
 
   const renderSidebarContent = (isDrawer: boolean) => (
     <div className="flex flex-col h-full justify-between bg-white">
@@ -465,10 +511,7 @@ export const AppLayout: React.FC = () => {
               </span>
             )}
 
-            <div className="hidden md:flex items-center gap-1.5 text-xs font-mono bg-[#F5F7FA] px-2.5 py-1.5 rounded-md text-[#243447] border border-[#E3E8EF]">
-              <Clock className="w-3.5 h-3.5 text-[#718096]" />
-              <span>{currentTime || '--:--:--'}</span>
-            </div>
+            <LiveClock />
 
             <Badge variant="info">
               {user?.role === 'OWNER' ? 'Owner' : user?.role === 'MANAGER' ? 'Manager' : 'Worker'}

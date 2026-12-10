@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, Suspense, lazy } from 'react';
 import {
   BarChart3,
   Calendar,
@@ -16,11 +16,10 @@ import {
   Clock,
   ArrowUpRight,
   ArrowDownRight,
-  Filter
+  Filter,
+  History as HistoryIcon
 } from 'lucide-react';
-import { Suspense, lazy } from 'react';
-import { History as HistoryIcon } from 'lucide-react';
-import { api } from '../../api/client.js';
+import { api, isAbortError } from '../../api/client.js';
 import {
   DailySalesReportResponse,
   FinancialReportResponse,
@@ -29,6 +28,8 @@ import {
 } from '../../types/index.js';
 import { Badge } from '../../components/common/Badge.js';
 import { EmptyState } from '../../components/common/EmptyState.js';
+import { CardSkeleton, TableSkeleton } from '../../components/common/Skeleton.js';
+import { ResponsiveTable } from '../../components/common/ResponsiveTable.js';
 
 const HistoryPage = lazy(() => import('../history/HistoryPage.js'));
 const PricingPage = lazy(() =>
@@ -69,59 +70,72 @@ export const ReportsPage: React.FC = () => {
   const [stockReport, setStockReport] = useState<StockReportResponse | null>(null);
   const [subReportData, setSubReportData] = useState<any>(null);
 
-  const buildQuery = () => {
+  const buildQuery = useCallback(() => {
     let q = `period=${period}`;
     if (period === 'custom' && startDate && endDate) {
       q += `&startDate=${startDate}&endDate=${endDate}`;
     }
     return q;
-  };
+  }, [period, startDate, endDate]);
 
-  const loadReport = async () => {
+  const loadReport = useCallback(async (force = false, signal?: AbortSignal) => {
+    if (activeTab === 'history' || activeTab === 'pricing') return;
     try {
       setLoading(true);
       setError(null);
       const q = buildQuery();
 
       if (activeTab === 'daily-sales') {
-        const data = await api.get<DailySalesReportResponse>(`/reports/daily-sales?${q}`);
-        setDailySalesReport(data);
+        const data = await api.get<DailySalesReportResponse>(`/reports/daily-sales?${q}`, { force, signal });
+        if (!signal?.aborted) setDailySalesReport(data);
       } else if (activeTab === 'financial') {
-        const data = await api.get<FinancialReportResponse>(`/reports/financial?${q}`);
-        setFinancialReport(data);
+        const data = await api.get<FinancialReportResponse>(`/reports/financial?${q}`, { force, signal });
+        if (!signal?.aborted) setFinancialReport(data);
       } else if (activeTab === 'employees') {
-        const data = await api.get<EmployeeReportResponse>(`/reports/employees?${q}`);
-        setEmployeeReport(data);
+        const data = await api.get<EmployeeReportResponse>(`/reports/employees?${q}`, { force, signal });
+        if (!signal?.aborted) setEmployeeReport(data);
       } else if (activeTab === 'stock') {
-        const data = await api.get<StockReportResponse>(`/reports/stock?${q}`);
-        setStockReport(data);
+        const data = await api.get<StockReportResponse>(`/reports/stock?${q}`, { force, signal });
+        if (!signal?.aborted) setStockReport(data);
       } else {
-        const data = await api.get<any>(`/reports/${activeTab}?${q}`);
-        setSubReportData(data);
+        const endpoint = activeTab === 'credit' ? 'customer-credit' : activeTab;
+        const data = await api.get<any>(`/reports/${endpoint}?${q}`, { force, signal });
+        if (!signal?.aborted) setSubReportData(data);
       }
     } catch (err: any) {
+      if (isAbortError(err)) return;
       setError(err.message || 'Failed to load report data');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
-  };
+  }, [activeTab, buildQuery]);
 
   useEffect(() => {
     if (activeTab === 'history' || activeTab === 'pricing') return;
-    loadReport();
+    const controller = new AbortController();
+    loadReport(false, controller.signal);
+    return () => controller.abort();
   }, [activeTab, period]);
 
   const handleApplyCustomDate = (e: React.FormEvent) => {
     e.preventDefault();
-    setPeriod('custom');
-    loadReport();
+    if (period === 'custom') {
+      loadReport(true);
+    } else {
+      setPeriod('custom');
+    }
   };
 
-  const handleExportCsv = () => {
+  const handleExportCsv = async () => {
     const q = buildQuery();
-    const token = localStorage.getItem('ppms_token');
-    const url = `/api/v1/reports/export?type=${activeTab}&${q}${token ? `&auth=${token}` : ''}`;
-    window.open(url, '_blank');
+    try {
+      await api.download(
+        `/reports/export?type=${activeTab}&${q}`,
+        `${activeTab}-report-${new Date().toISOString().split('T')[0]}.csv`
+      );
+    } catch (err: any) {
+      alert(err.message || 'Failed to download CSV report');
+    }
   };
 
   const handlePrint = () => {
@@ -161,7 +175,7 @@ export const ReportsPage: React.FC = () => {
           </div>
 
           <button
-            onClick={loadReport}
+            onClick={() => loadReport(true)}
             disabled={loading}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors shadow-2xs"
           >
@@ -281,10 +295,17 @@ export const ReportsPage: React.FC = () => {
         </nav>
       </div>
 
+      {loading && activeTab !== 'history' && activeTab !== 'pricing' && (
+        <div className="space-y-4">
+          <CardSkeleton count={4} />
+          <TableSkeleton rows={5} />
+        </div>
+      )}
+
       {/* ---------------------------------------------------- */}
       {/* 1. DAILY SALES REPORT                                */}
       {/* ---------------------------------------------------- */}
-      {activeTab === 'daily-sales' && dailySalesReport && (
+      {!loading && activeTab === 'daily-sales' && dailySalesReport && (
         <div className="space-y-4">
           {/* KPI Summary Cards */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -702,22 +723,183 @@ export const ReportsPage: React.FC = () => {
       )}
 
       {/* ---------------------------------------------------- */}
-      {/* 5. GENERIC SUB-REPORTS (Machines, Nozzles, etc.)     */}
+      {/* 5. TARGETED SUB-REPORTS (Machines, Nozzles, etc.)    */}
       {/* ---------------------------------------------------- */}
-      {['machines', 'nozzles', 'fuels', 'suppliers', 'credit', 'expenses', 'attendance'].includes(activeTab) && subReportData && (
-        <div className="bg-white border border-slate-200/80 rounded-xl overflow-hidden shadow-xs">
-          <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-              {activeTab.replace('-', ' ')} Summary Report
-            </h3>
-          </div>
+      {!loading && activeTab === 'machines' && subReportData?.machines && (
+        <ResponsiveTable
+          data={subReportData.machines}
+          keyExtractor={(m: any) => m.machineId}
+          emptyState={<EmptyState icon={Fuel} title="No machine sales data" description="No machine readings recorded in this date range." />}
+          columns={[
+            { key: 'machine', header: 'Machine', render: (m: any) => <span className="font-bold text-slate-900">{m.machineNumber}</span> },
+            { key: 'model', header: 'Model', render: (m: any) => <span className="text-slate-600">{m.makeModel || 'Standard Dispenser'}</span> },
+            { key: 'nozzles', header: 'Nozzles', align: 'center', render: (m: any) => <Badge variant="info">{m.activeNozzles}</Badge> },
+            { key: 'litres', header: 'Total Litres', align: 'right', render: (m: any) => <span className="font-mono font-semibold">{Number(m.totalLitres || 0).toFixed(2)} L</span> },
+            { key: 'revenue', header: 'Total Sales', align: 'right', render: (m: any) => <span className="font-mono font-bold text-emerald-700">₹{Number(m.totalRevenue || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span> }
+          ]}
+          renderMobileCard={(m: any) => (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-sm text-slate-900">{m.machineNumber}</span>
+                <Badge variant="info">{m.activeNozzles} Nozzles</Badge>
+              </div>
+              <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-100">
+                <span className="font-mono text-slate-600">{Number(m.totalLitres || 0).toFixed(2)} L</span>
+                <span className="font-mono font-bold text-emerald-700">₹{Number(m.totalRevenue || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+              </div>
+            </div>
+          )}
+        />
+      )}
 
-          <div className="p-4">
-            <pre className="text-xs bg-slate-50 p-4 rounded-xl border border-slate-200 overflow-x-auto text-slate-800 font-mono">
-              {JSON.stringify(subReportData, null, 2)}
-            </pre>
+      {!loading && activeTab === 'nozzles' && subReportData?.nozzles && (
+        <ResponsiveTable
+          data={subReportData.nozzles}
+          keyExtractor={(n: any) => n.nozzleId}
+          emptyState={<EmptyState icon={Fuel} title="No nozzle sales data" description="No nozzle readings recorded in this date range." />}
+          columns={[
+            { key: 'nozzle', header: 'Nozzle', render: (n: any) => <span className="font-bold text-slate-900">{n.nozzleNumber}</span> },
+            { key: 'machine', header: 'Machine', render: (n: any) => <span className="text-slate-600">{n.machineNumber}</span> },
+            { key: 'fuel', header: 'Fuel', render: (n: any) => <Badge variant={n.fuelCode === 'MS' ? 'success' : 'warning'}>{n.fuelName}</Badge> },
+            { key: 'litres', header: 'Litres Sold', align: 'right', render: (n: any) => <span className="font-mono font-semibold">{Number(n.totalLitres || 0).toFixed(2)} L</span> },
+            { key: 'testing', header: 'Test (L)', align: 'right', render: (n: any) => <span className="font-mono text-slate-500">{Number(n.testingLitres || 0).toFixed(2)} L</span> },
+            { key: 'revenue', header: 'Sales Amount', align: 'right', render: (n: any) => <span className="font-mono font-bold text-emerald-700">₹{Number(n.totalRevenue || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span> }
+          ]}
+          renderMobileCard={(n: any) => (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="font-bold text-sm text-slate-900">{n.nozzleNumber}</span>
+                  <span className="text-[11px] text-slate-500 block">{n.machineNumber}</span>
+                </div>
+                <Badge variant={n.fuelCode === 'MS' ? 'success' : 'warning'}>{n.fuelCode}</Badge>
+              </div>
+              <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-100">
+                <span className="font-mono text-slate-600">{Number(n.totalLitres || 0).toFixed(2)} L</span>
+                <span className="font-mono font-bold text-emerald-700">₹{Number(n.totalRevenue || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+              </div>
+            </div>
+          )}
+        />
+      )}
+
+      {!loading && activeTab === 'suppliers' && subReportData?.suppliers && (
+        <ResponsiveTable
+          data={subReportData.suppliers}
+          keyExtractor={(s: any) => s.supplierId}
+          emptyState={<EmptyState icon={Truck} title="No tanker purchase data for this period" description="No approved tanker receipts found for this period." />}
+          columns={[
+            { key: 'name', header: 'Supplier', render: (s: any) => <div><span className="font-bold text-slate-900">{s.name}</span><span className="block text-[10px] text-slate-400 font-mono">{s.supplierCode}</span></div> },
+            { key: 'bills', header: 'Tankers', align: 'center', render: (s: any) => <Badge variant="info">{s.purchasesCount}</Badge> },
+            { key: 'invQty', header: 'Billed Qty (L)', align: 'right', render: (s: any) => <span className="font-mono">{Number(s.totalInvoiceQuantity || 0).toFixed(2)}</span> },
+            { key: 'recQty', header: 'Received Qty (L)', align: 'right', render: (s: any) => <span className="font-mono font-semibold text-emerald-700">{Number(s.totalReceivedQuantity || 0).toFixed(2)}</span> },
+            { key: 'shortage', header: 'Shortage (L)', align: 'right', render: (s: any) => <span className="font-mono text-rose-600">{Number(s.totalShortageQuantity || 0).toFixed(2)}</span> },
+            { key: 'amount', header: 'Total Bill', align: 'right', render: (s: any) => <span className="font-mono font-bold text-slate-900">₹{Number(s.totalAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span> }
+          ]}
+          renderMobileCard={(s: any) => (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-sm text-slate-900">{s.name}</span>
+                <Badge variant="info">{s.purchasesCount} Tankers</Badge>
+              </div>
+              <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-100">
+                <span className="font-mono text-slate-600">Rec: {Number(s.totalReceivedQuantity || 0).toFixed(0)} L</span>
+                <span className="font-mono font-bold text-slate-900">₹{Number(s.totalAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>
+              </div>
+            </div>
+          )}
+        />
+      )}
+
+      {!loading && activeTab === 'credit' && subReportData?.customers && (
+        <ResponsiveTable
+          data={subReportData.customers}
+          keyExtractor={(c: any) => c.customerId}
+          emptyState={<EmptyState icon={Receipt} title="No credit customers found" description="No credit customer transactions found in this period." />}
+          columns={[
+            { key: 'company', header: 'Customer / Fleet', render: (c: any) => <div><span className="font-bold text-slate-900">{c.companyName}</span><span className="block text-[10px] text-slate-500">{c.contactPerson} • {c.phone}</span></div> },
+            { key: 'sales', header: 'Period Udhaar', align: 'right', render: (c: any) => <span className="font-mono text-amber-700">₹{Number(c.periodSales || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span> },
+            { key: 'paid', header: 'Paid Back', align: 'right', render: (c: any) => <span className="font-mono text-emerald-700">₹{Number(c.periodPayments || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span> },
+            { key: 'balance', header: 'Total Due Balance', align: 'right', render: (c: any) => <span className="font-mono font-bold text-slate-900">₹{Number(c.currentBalance || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span> },
+            { key: 'limit', header: 'Limit Used', align: 'right', render: (c: any) => <Badge variant={c.utilizationPercentage > 85 ? 'danger' : 'info'}>{c.utilizationPercentage}%</Badge> }
+          ]}
+          renderMobileCard={(c: any) => (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-sm text-slate-900">{c.companyName}</span>
+                <Badge variant={c.utilizationPercentage > 85 ? 'danger' : 'info'}>{c.utilizationPercentage}%</Badge>
+              </div>
+              <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-100">
+                <span className="text-slate-500">Udhaar: ₹{Number(c.periodSales || 0).toFixed(0)}</span>
+                <span className="font-mono font-bold text-slate-900">Due: ₹{Number(c.currentBalance || 0).toLocaleString('en-IN')}</span>
+              </div>
+            </div>
+          )}
+        />
+      )}
+
+      {!loading && activeTab === 'expenses' && subReportData?.expenses && (
+        <div className="space-y-4">
+          <div className="bg-white p-4 rounded-xl border border-slate-200 flex items-center justify-between">
+            <span className="text-xs font-bold text-slate-600 uppercase">Total Period Expenses</span>
+            <span className="text-lg font-mono font-bold text-rose-600">
+              ₹{Number(subReportData.totalAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+            </span>
           </div>
+          <ResponsiveTable
+            data={subReportData.expenses}
+            keyExtractor={(e: any) => e.id}
+            emptyState={<EmptyState icon={FileText} title="No expenses recorded for this period" description="No pump expenses recorded in this date range." />}
+            columns={[
+              { key: 'date', header: 'Date', render: (e: any) => <span className="font-mono text-xs text-slate-500">{new Date(e.createdAt).toLocaleDateString('en-IN')}</span> },
+              { key: 'category', header: 'Category', render: (e: any) => <Badge variant="neutral">{String(e.category).replace('_', ' ')}</Badge> },
+              { key: 'desc', header: 'Description', render: (e: any) => <span className="text-slate-800">{e.description}</span> },
+              { key: 'by', header: 'Entered By', render: (e: any) => <span className="text-slate-600">{e.recordedBy?.fullName || '-'}</span> },
+              { key: 'amount', header: 'Amount', align: 'right', render: (e: any) => <span className="font-mono font-bold text-slate-900">₹{Number(e.amount || 0).toFixed(2)}</span> },
+              { key: 'status', header: 'Status', align: 'right', render: (e: any) => <Badge variant={e.status === 'APPROVED' ? 'success' : e.status === 'REJECTED' ? 'danger' : 'warning'}>{e.status}</Badge> }
+            ]}
+            renderMobileCard={(e: any) => (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-sm text-slate-900">{e.description}</span>
+                  <span className="font-mono font-bold text-rose-600">₹{Number(e.amount || 0).toFixed(2)}</span>
+                </div>
+                <div className="flex items-center justify-between text-xs text-slate-500">
+                  <span>{String(e.category).replace('_', ' ')}</span>
+                  <Badge variant={e.status === 'APPROVED' ? 'success' : e.status === 'REJECTED' ? 'danger' : 'warning'}>{e.status}</Badge>
+                </div>
+              </div>
+            )}
+          />
         </div>
+      )}
+
+      {!loading && activeTab === 'attendance' && subReportData?.records && (
+        <ResponsiveTable
+          data={subReportData.records}
+          keyExtractor={(r: any) => r.id}
+          emptyState={<EmptyState icon={Clock} title="No attendance records for this period" description="No staff attendance entries found in this date range." />}
+          columns={[
+            { key: 'date', header: 'Date', render: (r: any) => <span className="font-mono text-xs text-slate-600">{new Date(r.attendanceDate).toLocaleDateString('en-IN')}</span> },
+            { key: 'staff', header: 'Staff', render: (r: any) => <span className="font-bold text-slate-900">{r.employee?.fullName || 'Staff'}</span> },
+            { key: 'role', header: 'Role', render: (r: any) => <Badge variant="info">{r.employee?.role || '-'}</Badge> },
+            { key: 'mins', header: 'Work Hours', align: 'right', render: (r: any) => <span className="font-mono">{(Number(r.workingDurationMinutes || 0) / 60).toFixed(1)}h</span> },
+            { key: 'late', header: 'Late / OT', align: 'right', render: (r: any) => <span className="text-xs text-slate-600">{r.isLate ? `${r.lateMinutes}m late` : 'On time'}{r.overtimeMinutes ? ` • ${r.overtimeMinutes}m OT` : ''}</span> },
+            { key: 'status', header: 'Status', align: 'right', render: (r: any) => <Badge variant={r.status === 'PRESENT' ? 'success' : r.status === 'ABSENT' ? 'danger' : 'warning'}>{r.status}</Badge> }
+          ]}
+          renderMobileCard={(r: any) => (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-sm text-slate-900">{r.employee?.fullName || 'Staff'}</span>
+                <Badge variant={r.status === 'PRESENT' ? 'success' : r.status === 'ABSENT' ? 'danger' : 'warning'}>{r.status}</Badge>
+              </div>
+              <div className="flex items-center justify-between text-xs text-slate-500">
+                <span>{new Date(r.attendanceDate).toLocaleDateString('en-IN')}</span>
+                <span className="font-mono">{(Number(r.workingDurationMinutes || 0) / 60).toFixed(1)}h</span>
+              </div>
+            </div>
+          )}
+        />
       )}
 
       {activeTab === 'pricing' && (

@@ -42,89 +42,104 @@ const calculateDipPreviewSchema = z.object({
 // GET /api/v1/stock/summary - Tank-wise current inventory, expected vs physical stock, and alerts
 router.get('/summary', async (_req: Request, res: Response, next: NextFunction) => {
   try {
-    const tanks = await prisma.tank.findMany({
-      orderBy: { identifier: 'asc' },
-      include: {
-        fuelType: true,
-        dipReadings: {
-          orderBy: { readingDate: 'desc' },
-          take: 1
-        }
-      }
-    });
-
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
 
-    const summaries = await Promise.all(
-      tanks.map(async (tank: any) => {
-        const capacity = Number(tank.capacityLiters);
-        const minimum = Number(tank.minimumStockLiters);
-        const currentStock = Number(tank.currentStockLiters);
-        const fillPercentage = capacity > 0 ? Math.round((currentStock / capacity) * 10000) / 100 : 0;
-        const isLowStock = currentStock <= minimum;
-
-        // Today's movements from the Stock Ledger (Source of Truth)
-        const todayLedger = await prisma.stockLedger.findMany({
-          where: {
-            tankId: tank.id,
-            transactionDate: { gte: startOfToday }
+    const [tanks, todayMovementsGrouped] = await Promise.all([
+      prisma.tank.findMany({
+        orderBy: { identifier: 'asc' },
+        select: {
+          id: true,
+          name: true,
+          identifier: true,
+          fuelTypeId: true,
+          capacityLiters: true,
+          minimumStockLiters: true,
+          currentStockLiters: true,
+          status: true,
+          fuelType: true,
+          dipReadings: {
+            orderBy: { readingDate: 'desc' },
+            take: 1
           }
-        });
-
-        let purchasedQty = 0;
-        let soldQty = 0;
-        let testingQty = 0;
-        let adjustmentsQty = 0;
-
-        todayLedger.forEach((entry: any) => {
-          const qtyIn = Number(entry.quantityIn);
-          const qtyOut = Number(entry.quantityOut);
-
-          if (entry.transactionType === 'PURCHASE_RECEIPT') {
-            purchasedQty += qtyIn;
-          } else if (entry.transactionType === 'SALES_DISPENSED') {
-            soldQty += qtyOut;
-          } else if (entry.transactionType === 'TESTING_RETURN') {
-            testingQty += qtyIn;
-          } else if (entry.transactionType === 'ADJUSTMENT_GAIN') {
-            adjustmentsQty += qtyIn;
-          } else if (entry.transactionType === 'ADJUSTMENT_LOSS') {
-            adjustmentsQty -= qtyOut;
-          }
-        });
-
-        // Calculate expected closing stock:
-        // Expected = Opening + Purchases - Sold + Adjustments
-        const openingStock = currentStock - purchasedQty + soldQty - adjustmentsQty;
-        const expectedClosingStock = openingStock + purchasedQty - soldQty + adjustmentsQty;
-
-        const latestDip = tank.dipReadings[0] || null;
-        const actualPhysicalStock = latestDip ? Number(latestDip.actualPhysicalStock) : currentStock;
-        const variance = actualPhysicalStock - expectedClosingStock;
-
-        return {
-          tankId: tank.id,
-          tankName: tank.name,
-          identifier: tank.identifier,
-          fuelType: tank.fuelType,
-          capacityLiters: capacity,
-          minimumStockLiters: minimum,
-          currentStockLiters: currentStock,
-          fillPercentage,
-          isLowStock,
-          openingStock: Math.max(0, openingStock),
-          purchasedQuantity: purchasedQty,
-          netFuelSold: soldQty,
-          testingQuantity: testingQty,
-          approvedAdjustments: adjustmentsQty,
-          expectedClosingStock: Math.max(0, expectedClosingStock),
-          actualPhysicalStock,
-          stockVariance: Math.round(variance * 1000) / 1000,
-          latestDipReading: latestDip
-        };
+        }
+      }),
+      prisma.stockLedger.groupBy({
+        by: ['tankId', 'transactionType'],
+        where: { transactionDate: { gte: startOfToday } },
+        _sum: { quantityIn: true, quantityOut: true }
       })
-    );
+    ]);
+
+    const movementMap = new Map<
+      string,
+      { purchasedQty: number; soldQty: number; testingQty: number; adjustmentsQty: number }
+    >();
+
+    for (const row of todayMovementsGrouped) {
+      let entry = movementMap.get(row.tankId);
+      if (!entry) {
+        entry = { purchasedQty: 0, soldQty: 0, testingQty: 0, adjustmentsQty: 0 };
+        movementMap.set(row.tankId, entry);
+      }
+      const qtyIn = Number(row._sum.quantityIn || 0);
+      const qtyOut = Number(row._sum.quantityOut || 0);
+
+      if (row.transactionType === 'PURCHASE_RECEIPT') {
+        entry.purchasedQty += qtyIn;
+      } else if (row.transactionType === 'SALES_DISPENSED') {
+        entry.soldQty += qtyOut;
+      } else if (row.transactionType === 'TESTING_RETURN') {
+        entry.testingQty += qtyIn;
+      } else if (row.transactionType === 'ADJUSTMENT_GAIN') {
+        entry.adjustmentsQty += qtyIn;
+      } else if (row.transactionType === 'ADJUSTMENT_LOSS') {
+        entry.adjustmentsQty -= qtyOut;
+      }
+    }
+
+    const summaries = tanks.map((tank) => {
+      const capacity = Number(tank.capacityLiters);
+      const minimum = Number(tank.minimumStockLiters);
+      const currentStock = Number(tank.currentStockLiters);
+      const fillPercentage = capacity > 0 ? Math.round((currentStock / capacity) * 10000) / 100 : 0;
+      const isLowStock = currentStock <= minimum;
+
+      const mov = movementMap.get(tank.id) || {
+        purchasedQty: 0,
+        soldQty: 0,
+        testingQty: 0,
+        adjustmentsQty: 0
+      };
+
+      const openingStock = currentStock - mov.purchasedQty + mov.soldQty - mov.adjustmentsQty;
+      const expectedClosingStock = openingStock + mov.purchasedQty - mov.soldQty + mov.adjustmentsQty;
+
+      const latestDip = tank.dipReadings[0] || null;
+      const actualPhysicalStock = latestDip ? Number(latestDip.actualPhysicalStock) : currentStock;
+      const variance = actualPhysicalStock - expectedClosingStock;
+
+      return {
+        tankId: tank.id,
+        tankName: tank.name,
+        identifier: tank.identifier,
+        fuelType: tank.fuelType,
+        capacityLiters: capacity,
+        minimumStockLiters: minimum,
+        currentStockLiters: currentStock,
+        fillPercentage,
+        isLowStock,
+        openingStock: Math.max(0, openingStock),
+        purchasedQuantity: mov.purchasedQty,
+        netFuelSold: mov.soldQty,
+        testingQuantity: mov.testingQty,
+        approvedAdjustments: mov.adjustmentsQty,
+        expectedClosingStock: Math.max(0, expectedClosingStock),
+        actualPhysicalStock,
+        stockVariance: Math.round(variance * 1000) / 1000,
+        latestDipReading: latestDip
+      };
+    });
 
     return sendSuccess(res, summaries);
   } catch (error) {
@@ -152,7 +167,9 @@ router.get('/ledger', async (req: Request, res: Response, next: NextFunction) =>
         skip,
         orderBy: { transactionDate: 'desc' },
         include: {
-          tank: true,
+          tank: {
+            select: { id: true, name: true, identifier: true, fuelTypeId: true, status: true }
+          },
           fuelType: true,
           recordedBy: { select: { id: true, fullName: true, role: true } },
           purchaseOrder: { select: { invoiceNumber: true, tankerNumber: true } }
@@ -207,16 +224,28 @@ router.post(
 // GET /api/v1/stock/dip-readings - List physical tank DIP readings
 router.get('/dip-readings', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { tankId } = req.query;
+    const { tankId, limit } = req.query;
 
     const where: any = {};
     if (tankId) where.tankId = tankId as string;
 
+    const take = Math.min(Math.max(parseInt(String(limit || '100'), 10) || 100, 1), 200);
+
     const readings = await prisma.tankDipReading.findMany({
       where,
       orderBy: { readingDate: 'desc' },
+      take,
       include: {
-        tank: { include: { fuelType: true } },
+        tank: {
+          select: {
+            id: true,
+            name: true,
+            identifier: true,
+            capacityLiters: true,
+            currentStockLiters: true,
+            fuelType: true
+          }
+        },
         enteredBy: { select: { id: true, fullName: true, role: true } },
         verifiedBy: { select: { id: true, fullName: true } }
       }
@@ -246,10 +275,27 @@ router.post(
         remarks
       } = req.body;
 
-      const tank = await prisma.tank.findUnique({
-        where: { id: tankId },
-        include: { fuelType: true }
-      });
+      // Fetch tank & today's movements in parallel (DB aggregation)
+      const dateObj = new Date(readingDate);
+      const startOfDay = new Date(dateObj);
+      startOfDay.setHours(0, 0, 0, 0);
+      const endOfDay = new Date(dateObj);
+      endOfDay.setHours(23, 59, 59, 999);
+
+      const [tank, movementGroups] = await Promise.all([
+        prisma.tank.findUnique({
+          where: { id: tankId },
+          include: { fuelType: true }
+        }),
+        prisma.stockLedger.groupBy({
+          by: ['transactionType'],
+          where: {
+            tankId,
+            transactionDate: { gte: startOfDay, lte: endOfDay }
+          },
+          _sum: { quantityIn: true, quantityOut: true }
+        })
+      ]);
       if (!tank) throw new NotFoundError('Tank not found');
 
       // Convert DIP reading to volume via non-linear calibration chart
@@ -260,35 +306,21 @@ router.post(
         chart
       );
 
-      // Fetch today's movements to calculate Expected Closing Stock
-      const dateObj = new Date(readingDate);
-      const startOfDay = new Date(dateObj);
-      startOfDay.setHours(0, 0, 0, 0);
-      const endOfDay = new Date(dateObj);
-      endOfDay.setHours(23, 59, 59, 999);
-
-      const movements = await prisma.stockLedger.findMany({
-        where: {
-          tankId,
-          transactionDate: { gte: startOfDay, lte: endOfDay }
-        }
-      });
-
       let receipts = 0;
       let sales = 0;
       let testing = 0;
       let adjustments = 0;
 
-      movements.forEach((m: any) => {
-        const qtyIn = Number(m.quantityIn);
-        const qtyOut = Number(m.quantityOut);
+      for (const m of movementGroups) {
+        const qtyIn = Number(m._sum.quantityIn || 0);
+        const qtyOut = Number(m._sum.quantityOut || 0);
 
         if (m.transactionType === 'PURCHASE_RECEIPT') receipts += qtyIn;
         else if (m.transactionType === 'SALES_DISPENSED') sales += qtyOut;
         else if (m.transactionType === 'TESTING_RETURN') testing += qtyIn;
         else if (m.transactionType === 'ADJUSTMENT_GAIN') adjustments += qtyIn;
         else if (m.transactionType === 'ADJUSTMENT_LOSS') adjustments -= qtyOut;
-      });
+      }
 
       const currentStock = Number(tank.currentStockLiters);
       const bookOpening = Math.max(0, currentStock - receipts + sales - adjustments);
@@ -424,12 +456,16 @@ router.post(
 );
 
 // GET /api/v1/stock/adjustments - List stock adjustment requests
-router.get('/adjustments', async (_req: Request, res: Response, next: NextFunction) => {
+router.get('/adjustments', async (req: Request, res: Response, next: NextFunction) => {
   try {
+    const take = Math.min(Math.max(parseInt(String(req.query.limit || '100'), 10) || 100, 1), 200);
     const adjustments = await prisma.stockAdjustment.findMany({
       orderBy: { createdAt: 'desc' },
+      take,
       include: {
-        tank: true,
+        tank: {
+          select: { id: true, name: true, identifier: true, currentStockLiters: true }
+        },
         fuelType: true,
         requestedBy: { select: { id: true, fullName: true, role: true } },
         approvedBy: { select: { id: true, fullName: true } }

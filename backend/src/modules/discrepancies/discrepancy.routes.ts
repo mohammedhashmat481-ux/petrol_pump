@@ -2,6 +2,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../core/prisma.js';
 import { sendSuccess } from '../../core/response.js';
+import { parsePagination } from '../../core/pagination.js';
 import { NotFoundError, ValidationError, ForbiddenError } from '../../core/errors.js';
 import { authMiddleware } from '../../middlewares/auth.middleware.js';
 import { requireRole } from '../../middlewares/rbac.middleware.js';
@@ -48,38 +49,40 @@ const updateStatusSchema = z.object({
 // 1. DASHBOARD SUMMARY STATS & THRESHOLDS
 // ----------------------------------------------------
 
-// GET /api/v1/discrepancies/stats - Dashboard summary metrics
+// GET /api/v1/discrepancies/stats - Dashboard summary metrics (aggregated in 2 groupBy queries)
 router.get('/stats', async (_req: Request, res: Response, next: NextFunction) => {
   try {
-    const [totalOpen, criticalAlerts, pendingReview, resolvedAlerts, rejectedAlerts, totalCount] =
-      await Promise.all([
-        prisma.discrepancyRecord.count({
-          where: { status: { in: ['DETECTED', 'ASSIGNED', 'UNDER_REVIEW'] } }
-        }),
-        prisma.discrepancyRecord.count({
-          where: {
-            severity: 'CRITICAL',
-            status: { in: ['DETECTED', 'ASSIGNED', 'UNDER_REVIEW'] }
-          }
-        }),
-        prisma.discrepancyRecord.count({
-          where: { status: 'UNDER_REVIEW' }
-        }),
-        prisma.discrepancyRecord.count({
-          where: { status: 'RESOLVED' }
-        }),
-        prisma.discrepancyRecord.count({
-          where: { status: 'REJECTED' }
-        }),
-        prisma.discrepancyRecord.count()
-      ]);
+    const [statusSeverityGroups, categoryGroup] = await Promise.all([
+      prisma.discrepancyRecord.groupBy({
+        by: ['status', 'severity'],
+        _count: { id: true }
+      }),
+      prisma.discrepancyRecord.groupBy({
+        by: ['category'],
+        _count: { id: true },
+        where: { status: { in: ['DETECTED', 'ASSIGNED', 'UNDER_REVIEW'] } }
+      })
+    ]);
 
-    // Breakdown by category
-    const categoryGroup = await prisma.discrepancyRecord.groupBy({
-      by: ['category'],
-      _count: { id: true },
-      where: { status: { in: ['DETECTED', 'ASSIGNED', 'UNDER_REVIEW'] } }
-    });
+    const openStatuses = new Set(['DETECTED', 'ASSIGNED', 'UNDER_REVIEW']);
+    let totalOpen = 0;
+    let criticalAlerts = 0;
+    let pendingReview = 0;
+    let resolvedAlerts = 0;
+    let rejectedAlerts = 0;
+    let totalCount = 0;
+
+    for (const row of statusSeverityGroups) {
+      const cnt = row._count.id;
+      totalCount += cnt;
+      if (openStatuses.has(row.status)) {
+        totalOpen += cnt;
+        if (row.severity === 'CRITICAL') criticalAlerts += cnt;
+      }
+      if (row.status === 'UNDER_REVIEW') pendingReview += cnt;
+      else if (row.status === 'RESOLVED') resolvedAlerts += cnt;
+      else if (row.status === 'REJECTED') rejectedAlerts += cnt;
+    }
 
     const categoryBreakdown: Record<string, number> = {};
     for (const c of categoryGroup) {
@@ -218,23 +221,70 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
       ];
     }
 
-    const discrepancies = await prisma.discrepancyRecord.findMany({
-      where,
-      include: {
-        worker: { select: { id: true, fullName: true, role: true } },
-        assignedManager: { select: { id: true, fullName: true } },
-        resolvedBy: { select: { id: true, fullName: true } },
-        shiftSession: {
-          include: { shiftMaster: { select: { name: true } } }
+    const isPaginated = req.query.page !== undefined || req.query.paginated === 'true';
+    const { page, pageSize, skip, take } = parsePagination(req, isPaginated ? 50 : 100, 100);
+
+    const [discrepancies, total] = await Promise.all([
+      prisma.discrepancyRecord.findMany({
+        where,
+        select: {
+          id: true,
+          discrepancyNumber: true,
+          category: true,
+          type: true,
+          severity: true,
+          title: true,
+          description: true,
+          expectedValue: true,
+          actualValue: true,
+          difference: true,
+          status: true,
+          shiftSessionId: true,
+          workerId: true,
+          dispenserId: true,
+          nozzleId: true,
+          tankId: true,
+          purchaseOrderId: true,
+          assignedManagerId: true,
+          detectedAt: true,
+          resolvedAt: true,
+          worker: { select: { id: true, fullName: true, role: true } },
+          assignedManager: { select: { id: true, fullName: true } },
+          resolvedBy: { select: { id: true, fullName: true } },
+          shiftSession: {
+            select: {
+              id: true,
+              shiftDate: true,
+              shiftMaster: { select: { name: true } }
+            }
+          },
+          dispenser: { select: { id: true, machineNumber: true } },
+          nozzle: { select: { id: true, nozzleNumber: true } },
+          tank: { select: { id: true, identifier: true, name: true } },
+          purchaseOrder: { select: { id: true, invoiceNumber: true } }
         },
-        dispenser: { select: { id: true, machineNumber: true } },
-        nozzle: { select: { id: true, nozzleNumber: true } },
-        tank: { select: { id: true, identifier: true, name: true } },
-        purchaseOrder: { select: { id: true, invoiceNumber: true } }
-      },
-      orderBy: [{ severity: 'desc' }, { detectedAt: 'desc' }],
-      take: 200
-    });
+        orderBy: [{ severity: 'desc' }, { detectedAt: 'desc' }],
+        skip,
+        take
+      }),
+      isPaginated ? prisma.discrepancyRecord.count({ where }) : Promise.resolve(0)
+    ]);
+
+    if (isPaginated) {
+      return sendSuccess(
+        res,
+        {
+          items: discrepancies,
+          pagination: {
+            page,
+            pageSize,
+            total,
+            totalPages: Math.max(1, Math.ceil(total / pageSize))
+          }
+        },
+        'Discrepancies retrieved'
+      );
+    }
 
     return sendSuccess(res, discrepancies, 'Discrepancies retrieved');
   } catch (error) {

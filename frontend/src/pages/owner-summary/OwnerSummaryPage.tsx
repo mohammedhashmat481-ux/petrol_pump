@@ -24,7 +24,7 @@ import {
   Receipt,
   Building2
 } from 'lucide-react';
-import { api } from '../../api/client.js';
+import { api, isAbortError } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.js';
 import {
   OwnerDailySummary,
@@ -33,6 +33,7 @@ import {
 import { Badge } from '../../components/common/Badge.js';
 import { Modal } from '../../components/common/Modal.js';
 import { EmptyState } from '../../components/common/EmptyState.js';
+import { CardSkeleton } from '../../components/common/Skeleton.js';
 
 export const OwnerSummaryPage: React.FC = () => {
   const { user } = useAuth();
@@ -47,8 +48,10 @@ export const OwnerSummaryPage: React.FC = () => {
   const [config, setConfig] = useState<OwnerSummaryConfig | null>(null);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastTimerRef = React.useRef<number | null>(null);
 
   // Modals state
   const [isFinalizeModalOpen, setIsFinalizeModalOpen] = useState(false);
@@ -59,39 +62,54 @@ export const OwnerSummaryPage: React.FC = () => {
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 4000);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToastMessage(null), 4000);
   };
 
-  const fetchSummary = async (dateStr: string) => {
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  const fetchSummary = async (dateStr: string, signal?: AbortSignal, force = false) => {
     setLoading(true);
     setError(null);
     try {
-      const data = await api.get<OwnerDailySummary>(`/owner-summary?date=${dateStr}`);
-      setSummary(data);
+      const data = await api.get<OwnerDailySummary>(`/owner-summary?date=${dateStr}`, { signal, force });
+      if (!signal?.aborted) setSummary(data);
     } catch (err: any) {
+      if (isAbortError(err)) return;
       setError(err.message || 'Failed to load owner daily summary');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   };
 
-  const fetchConfig = async () => {
+  const fetchConfig = async (signal?: AbortSignal) => {
     try {
-      const cfg = await api.get<OwnerSummaryConfig>('/owner-summary/config');
-      setConfig(cfg);
-      setConfigClosingTime(cfg.summaryGenerationTime);
-      setConfigAutoFinalize(cfg.autoFinalizeBusinessDay);
+      const cfg = await api.get<OwnerSummaryConfig>('/owner-summary/config', { signal });
+      if (!signal?.aborted) {
+        setConfig(cfg);
+        setConfigClosingTime(cfg.summaryGenerationTime);
+        setConfigAutoFinalize(cfg.autoFinalizeBusinessDay);
+      }
     } catch (e) {
+      if (isAbortError(e)) return;
       console.error('Failed to load summary config', e);
     }
   };
 
   useEffect(() => {
-    fetchConfig();
+    const controller = new AbortController();
+    fetchConfig(controller.signal);
+    return () => controller.abort();
   }, []);
 
   useEffect(() => {
-    fetchSummary(selectedDate);
+    const controller = new AbortController();
+    fetchSummary(selectedDate, controller.signal);
+    return () => controller.abort();
   }, [selectedDate]);
 
   const handleRefresh = async () => {
@@ -139,9 +157,19 @@ export const OwnerSummaryPage: React.FC = () => {
     }
   };
 
-  const handleDownloadExcel = () => {
-    const token = localStorage.getItem('ppms_token');
-    window.open(`/api/v1/owner-summary/export/excel?date=${selectedDate}`, '_blank');
+  const handleDownloadExcel = async () => {
+    setExporting(true);
+    try {
+      await api.download(
+        `/owner-summary/export/excel?date=${selectedDate}`,
+        `owner-summary-${selectedDate}.xlsx`
+      );
+      showToast('Excel summary downloaded.');
+    } catch (err: any) {
+      alert(err.message || 'Failed to download Excel summary');
+    } finally {
+      setExporting(false);
+    }
   };
 
   const setPresetDate = (daysAgo: number) => {
@@ -239,10 +267,11 @@ export const OwnerSummaryPage: React.FC = () => {
             {/* Excel Download */}
             <button
               onClick={handleDownloadExcel}
-              className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors"
+              disabled={exporting}
+              className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors disabled:opacity-50"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>Download Excel</span>
+              <span>{exporting ? 'Downloading...' : 'Download Excel'}</span>
             </button>
 
             {/* Finalize Button */}
@@ -300,6 +329,10 @@ export const OwnerSummaryPage: React.FC = () => {
         </div>
       )}
 
+      {loading && !summary ? (
+        <CardSkeleton count={5} />
+      ) : (
+      <>
       {/* 5 EXECUTIVE KPI CARDS */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
         {/* Total Fuel Revenue */}
@@ -766,6 +799,8 @@ export const OwnerSummaryPage: React.FC = () => {
           </div>
         </div>
       </div>
+      </>
+      )}
 
       {/* ============================================================== */}
       {/* MODAL: FINALIZE BUSINESS DAY */}

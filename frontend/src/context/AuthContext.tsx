@@ -1,6 +1,6 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { User } from '../types/index.js';
-import { api } from '../api/client.js';
+import { api, clearApiCache, isAbortError, subscribeUnauthorized } from '../api/client.js';
 
 interface AuthContextType {
   user: User | null;
@@ -16,54 +16,84 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(localStorage.getItem('ppms_token'));
-  const [loading, setLoading] = useState<boolean>(true);
+  const [loading, setLoading] = useState<boolean>(Boolean(localStorage.getItem('ppms_token')));
+  const skipNextFetchRef = useRef<boolean>(false);
 
-  const fetchProfile = async () => {
-    try {
-      const data = await api.get<User>('/auth/me');
-      setUser(data);
-    } catch (err) {
-      console.warn('Failed to fetch user profile:', err);
-      logout();
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (token) {
-      fetchProfile();
-    } else {
-      setLoading(false);
-    }
-  }, [token]);
-
-  const login = (newToken: string, newUser: User) => {
-    localStorage.setItem('ppms_token', newToken);
-    setToken(newToken);
-    setUser(newUser);
-  };
-
-  const logout = () => {
+  const logout = useCallback(() => {
+    clearApiCache();
     localStorage.removeItem('ppms_token');
     setToken(null);
     setUser(null);
-  };
+    setLoading(false);
+  }, []);
 
-  return (
-    <AuthContext.Provider
-      value={{
-        user,
-        token,
-        loading,
-        login,
-        logout,
-        refreshProfile: fetchProfile
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
+  const fetchProfile = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const data = await api.get<User>('/auth/me', { signal });
+      if (!signal?.aborted) {
+        setUser(data);
+      }
+    } catch (err) {
+      if (isAbortError(err)) return;
+      console.warn('Failed to fetch user profile:', err);
+      logout();
+    } finally {
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
+    }
+  }, [logout]);
+
+  useEffect(() => {
+    return subscribeUnauthorized(() => {
+      logout();
+    });
+  }, [logout]);
+
+  useEffect(() => {
+    if (!token) {
+      setLoading(false);
+      return;
+    }
+
+    // Login already returns the authenticated user profile; avoid redundant /auth/me fetch
+    if (skipNextFetchRef.current) {
+      skipNextFetchRef.current = false;
+      setLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    fetchProfile(controller.signal);
+    return () => controller.abort();
+  }, [token, fetchProfile]);
+
+  const login = useCallback((newToken: string, newUser: User) => {
+    clearApiCache();
+    skipNextFetchRef.current = true;
+    localStorage.setItem('ppms_token', newToken);
+    setUser(newUser);
+    setToken(newToken);
+    setLoading(false);
+  }, []);
+
+  const refreshProfile = useCallback(async () => {
+    await fetchProfile();
+  }, [fetchProfile]);
+
+  const contextValue = useMemo<AuthContextType>(
+    () => ({
+      user,
+      token,
+      loading,
+      login,
+      logout,
+      refreshProfile
+    }),
+    [user, token, loading, login, logout, refreshProfile]
   );
+
+  return <AuthContext.Provider value={contextValue}>{children}</AuthContext.Provider>;
 };
 
 export const useAuth = () => {

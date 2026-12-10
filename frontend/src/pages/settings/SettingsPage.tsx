@@ -11,8 +11,9 @@ import {
   Clock,
   IndianRupee
 } from 'lucide-react';
-import { api } from '../../api/client.js';
+import { api, isAbortError } from '../../api/client.js';
 import { StationProfile } from '../../types/index.js';
+import { CardSkeleton } from '../../components/common/Skeleton.js';
 
 const DispensersPage = lazy(() =>
   import('../dispensers/DispensersPage.js').then((m) => ({ default: m.DispensersPage }))
@@ -56,33 +57,39 @@ export const SettingsPage: React.FC = () => {
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
 
-  const fetchProfile = async () => {
+  const fetchProfile = async (force = false, signal?: AbortSignal) => {
     setLoading(true);
     setError(null);
     try {
-      const data = await api.get<StationProfile>('/station/profile');
-      setProfile(data);
-      setPumpName(data.pumpName);
-      setCompanyName(data.companyName);
-      setDealerCode(data.dealerCode);
-      setGstin(data.gstin);
-      setVatTinNumber(data.vatTinNumber || '');
-      setAddressLine(data.addressLine);
-      setCity(data.city);
-      setState(data.state);
-      setPincode(data.pincode);
-      setPhone(data.phone);
-      setEmail(data.email || '');
+      const data = await api.get<StationProfile>('/station/profile', { force, signal });
+      if (!signal?.aborted) {
+        setProfile(data);
+        setPumpName(data.pumpName);
+        setCompanyName(data.companyName);
+        setDealerCode(data.dealerCode);
+        setGstin(data.gstin);
+        setVatTinNumber(data.vatTinNumber || '');
+        setAddressLine(data.addressLine);
+        setCity(data.city);
+        setState(data.state);
+        setPincode(data.pincode);
+        setPhone(data.phone);
+        setEmail(data.email || '');
+      }
     } catch (err: any) {
+      if (isAbortError(err)) return;
       setError(err.message || 'Failed to load station profile.');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchProfile();
-  }, []);
+    if (activeTab !== 'profile' || profile) return;
+    const controller = new AbortController();
+    fetchProfile(false, controller.signal);
+    return () => controller.abort();
+  }, [activeTab, profile]);
 
   useEffect(() => {
     const paramTab = searchParams.get('tab') as SetupTab | null;
@@ -168,10 +175,9 @@ export const SettingsPage: React.FC = () => {
       </div>
 
       {activeTab === 'profile' && (
-        loading ? (
-          <div className="flex items-center justify-center h-64 text-slate-400 gap-2">
-            <RefreshCw className="w-5 h-5 animate-spin text-sky-600" />
-            <span className="text-xs font-medium">Loading pump details...</span>
+        loading && !profile ? (
+          <div className="max-w-4xl">
+            <CardSkeleton count={2} />
           </div>
         ) : (
         <div className="space-y-4 max-w-4xl">

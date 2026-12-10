@@ -131,8 +131,8 @@ router.get('/suppliers', requireRole('MANAGER', 'OWNER'), async (req: Request, r
   }
 });
 
-// GET /api/v1/reports/customer-credit
-router.get('/customer-credit', requireRole('MANAGER', 'OWNER'), async (req: Request, res: Response, next: NextFunction) => {
+// GET /api/v1/reports/customer-credit (and /credit alias)
+const customerCreditHandler = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { period, startDate, endDate } = req.query;
     const dateRange = getDateRange(period as string, startDate as string, endDate as string);
@@ -142,7 +142,9 @@ router.get('/customer-credit', requireRole('MANAGER', 'OWNER'), async (req: Requ
   } catch (error) {
     next(error);
   }
-});
+};
+router.get('/customer-credit', requireRole('MANAGER', 'OWNER'), customerCreditHandler);
+router.get('/credit', requireRole('MANAGER', 'OWNER'), customerCreditHandler);
 
 // GET /api/v1/reports/expenses
 router.get('/expenses', requireRole('MANAGER', 'OWNER'), async (req: Request, res: Response, next: NextFunction) => {
@@ -319,7 +321,8 @@ router.get('/export', async (req: Request, res: Response, next: NextFunction) =>
       const data = await getAuditHistory({
         startDate: dateRange.startDate.toISOString(),
         endDate: dateRange.endDate.toISOString(),
-        limit: 1000
+        limit: 1000,
+        maxLimit: 1000
       });
       headers = ['Timestamp', 'User', 'Role', 'Entity', 'Entity ID', 'Action', 'IP Address'];
       rows = data.logs.map((l) => [

@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { Fuel, Plus, Edit2, CheckCircle2, XCircle, RefreshCw, AlertCircle } from 'lucide-react';
-import { api } from '../../api/client.js';
+import { api, isAbortError } from '../../api/client.js';
 import { DispenserUnit, Nozzle, FuelType, Tank } from '../../types/index.js';
 import { Badge } from '../../components/common/Badge.js';
 import { Modal } from '../../components/common/Modal.js';
 import { EmptyState } from '../../components/common/EmptyState.js';
+import { CardSkeleton } from '../../components/common/Skeleton.js';
 
 export const DispensersPage: React.FC = () => {
   const [dispensers, setDispensers] = useState<DispenserUnit[]>([]);
@@ -31,27 +32,31 @@ export const DispensersPage: React.FC = () => {
 
   const [submitting, setSubmitting] = useState(false);
 
-  const fetchData = async () => {
+  const fetchData = async (force = false, signal?: AbortSignal) => {
     setLoading(true);
     setError(null);
     try {
       const [dispenserData, fuelData, tankData] = await Promise.all([
-        api.get<DispenserUnit[]>('/dispensers'),
-        api.get<FuelType[]>('/fuels'),
-        api.get<Tank[]>('/tanks')
+        api.get<DispenserUnit[]>('/dispensers', { force, signal }),
+        api.get<FuelType[]>('/fuels', { force, signal }),
+        api.get<Tank[]>('/tanks', { force, signal })
       ]);
+      if (signal?.aborted) return;
       setDispensers(dispenserData);
       setFuels(fuelData);
       setTanks(tankData);
     } catch (err: any) {
+      if (isAbortError(err)) return;
       setError(err.message || 'Failed to load dispenser data.');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchData();
+    const controller = new AbortController();
+    fetchData(false, controller.signal);
+    return () => controller.abort();
   }, []);
 
   // Save Machine
@@ -169,11 +174,10 @@ export const DispensersPage: React.FC = () => {
     setNozzleModalOpen(true);
   };
 
-  if (loading) {
+  if (loading && dispensers.length === 0) {
     return (
-      <div className="flex items-center justify-center h-64 text-slate-400 gap-2">
-        <RefreshCw className="w-5 h-5 animate-spin text-sky-600" />
-        <span className="text-xs font-medium">Loading dispensing hardware...</span>
+      <div className="space-y-4">
+        <CardSkeleton count={4} />
       </div>
     );
   }
@@ -191,7 +195,7 @@ export const DispensersPage: React.FC = () => {
 
         <div className="flex items-center gap-3">
           <button
-            onClick={fetchData}
+            onClick={() => fetchData(true)}
             className="p-2 text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 shadow-xs"
           >
             <RefreshCw className="w-4 h-4 text-slate-400" />

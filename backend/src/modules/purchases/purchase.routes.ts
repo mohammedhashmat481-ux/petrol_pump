@@ -77,7 +77,9 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
         items: {
           include: {
             fuelType: true,
-            tank: true
+            tank: {
+              select: { id: true, identifier: true, name: true, currentStockLiters: true, capacityLiters: true }
+            }
           }
         }
       }
@@ -105,10 +107,15 @@ router.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
         items: {
           include: {
             fuelType: true,
-            tank: true
+            tank: {
+              select: { id: true, identifier: true, name: true, currentStockLiters: true, capacityLiters: true }
+            }
           }
         },
-        stockLedgerEntries: true
+        stockLedgerEntries: {
+          take: 50,
+          orderBy: { transactionDate: 'desc' }
+        }
       }
     });
 

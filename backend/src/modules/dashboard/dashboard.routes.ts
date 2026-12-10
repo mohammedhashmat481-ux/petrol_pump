@@ -13,7 +13,6 @@ router.get('/stats', async (_req: Request, res: Response, next: NextFunction) =>
     const [
       station,
       dispensers,
-      nozzles,
       tanks,
       fuelTypes,
       users,
@@ -22,32 +21,53 @@ router.get('/stats', async (_req: Request, res: Response, next: NextFunction) =>
     ] = await Promise.all([
       prisma.stationProfile.findFirst(),
       prisma.dispenserUnit.findMany({
+        orderBy: { machineNumber: 'asc' },
         include: {
           nozzles: {
-            include: { fuelType: true, tank: true }
+            orderBy: { nozzleNumber: 'asc' },
+            include: {
+              fuelType: {
+                select: { id: true, code: true, name: true, currentPrice: true, colorHex: true, status: true }
+              },
+              tank: {
+                select: { id: true, identifier: true, name: true, fuelTypeId: true, status: true }
+              }
+            }
           }
         }
       }),
-      prisma.nozzle.findMany({
-        include: {
-          dispenser: true,
-          fuelType: true,
-          tank: true
+      prisma.tank.findMany({
+        orderBy: { identifier: 'asc' },
+        select: {
+          id: true,
+          name: true,
+          identifier: true,
+          fuelTypeId: true,
+          capacityLiters: true,
+          minimumStockLiters: true,
+          currentStockLiters: true,
+          status: true,
+          fuelType: {
+            select: { id: true, code: true, name: true, currentPrice: true, colorHex: true, status: true }
+          }
         }
       }),
-      prisma.tank.findMany({
-        include: { fuelType: true }
-      }),
       prisma.fuelType.findMany({
-        orderBy: { code: 'asc' }
+        orderBy: { code: 'asc' },
+        select: { id: true, code: true, name: true, currentPrice: true, colorHex: true, status: true }
       }),
       prisma.user.findMany({
-        select: { id: true, fullName: true, role: true, designation: true, status: true }
+        select: { id: true, role: true, status: true }
       }),
       prisma.shiftMaster.findMany({
+        orderBy: { startTime: 'asc' },
         include: {
           assignedEmployees: {
-            include: { employee: true }
+            include: {
+              employee: {
+                select: { id: true, fullName: true, role: true, designation: true, status: true }
+              }
+            }
           }
         }
       }),
@@ -61,7 +81,19 @@ router.get('/stats', async (_req: Request, res: Response, next: NextFunction) =>
       })
     ]);
 
-    // Compute live analytics
+    // Derive flat nozzles list from dispensers to avoid querying nozzles and tanks twice
+    const nozzles = dispensers.flatMap((d) =>
+      d.nozzles.map((n) => ({
+        ...n,
+        dispenser: {
+          id: d.id,
+          machineNumber: d.machineNumber,
+          makeModel: d.makeModel,
+          status: d.status
+        }
+      }))
+    );
+
     const activeDispensers = dispensers.filter((d) => d.status === 'ACTIVE').length;
     const activeNozzles = nozzles.filter((n) => n.status === 'ACTIVE').length;
 
@@ -86,7 +118,7 @@ router.get('/stats', async (_req: Request, res: Response, next: NextFunction) =>
       minute: '2-digit',
       hour12: false
     });
-    const currentTimeStr = formatter.format(now); // e.g. "12:45"
+    const currentTimeStr = formatter.format(now);
     const [curH, curM] = currentTimeStr.split(':').map(Number);
     const curMinutes = curH * 60 + curM;
 
@@ -104,7 +136,6 @@ router.get('/stats', async (_req: Request, res: Response, next: NextFunction) =>
           break;
         }
       } else {
-        // Overnight, e.g. 22:00 to 06:00
         if (curMinutes >= startMin || curMinutes < endMin) {
           currentActiveShift = shift;
           break;

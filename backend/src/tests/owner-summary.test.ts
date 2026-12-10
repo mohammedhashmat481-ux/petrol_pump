@@ -18,7 +18,7 @@ beforeAll(async () => {
 
   const managerRes = await request(app)
     .post('/api/v1/auth/login')
-    .send({ identifier: 'manager@petrolpump.com', password: 'Admin@123' });
+    .send({ identifier: 'manager@petrolpump.com', password: 'Manager@123' });
   managerToken = managerRes.body.data.token;
   managerId = managerRes.body.data.user.id;
 

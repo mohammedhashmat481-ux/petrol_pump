@@ -17,7 +17,7 @@ beforeAll(async () => {
 
   const managerRes = await request(app)
     .post('/api/v1/auth/login')
-    .send({ identifier: 'manager@petrolpump.com', password: 'Admin@123' });
+    .send({ identifier: 'manager@petrolpump.com', password: 'Manager@123' });
   managerToken = managerRes.body.data.token;
 
   const workerRes = await request(app)
@@ -43,7 +43,7 @@ describe('PHASE 5 – COMPLETE SYSTEM TESTING, SECURITY & FINANCIAL ACCURACY AUD
     // Manager login
     const managerRes = await request(app)
       .post('/api/v1/auth/login')
-      .send({ identifier: 'manager@petrolpump.com', password: 'Admin@123' });
+      .send({ identifier: 'manager@petrolpump.com', password: 'Manager@123' });
     expect(managerRes.status).toBe(200);
     expect(managerRes.body.data.user.role).toBe('MANAGER');
 

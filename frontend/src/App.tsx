@@ -43,8 +43,10 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode; allowedRoles?: UserR
 
   if (loading) {
     return (
-      <div className="min-h-dvh flex items-center justify-center bg-[#F5F7FA] text-[#718096] text-xs">
-        Loading station session...
+      <div className="min-h-dvh bg-[#F5F7FA] p-4 sm:p-6">
+        <div className="max-w-7xl mx-auto">
+          <PageLoader />
+        </div>
       </div>
     );
   }

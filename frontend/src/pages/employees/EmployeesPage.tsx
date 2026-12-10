@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { Users, Plus, Edit2, RefreshCw, AlertCircle, Key, Shield, CheckCircle2, XCircle } from 'lucide-react';
-import { api } from '../../api/client.js';
+import { api, isAbortError } from '../../api/client.js';
 import { User, UserRole, EmployeeDesignation } from '../../types/index.js';
 import { Badge } from '../../components/common/Badge.js';
 import { Modal } from '../../components/common/Modal.js';
 import { EmptyState } from '../../components/common/EmptyState.js';
 import { ResponsiveTable } from '../../components/common/ResponsiveTable.js';
+import { TableSkeleton } from '../../components/common/Skeleton.js';
 
 export const EmployeesPage: React.FC = () => {
   const [employees, setEmployees] = useState<User[]>([]);
@@ -30,21 +31,24 @@ export const EmployeesPage: React.FC = () => {
 
   const [submitting, setSubmitting] = useState(false);
 
-  const fetchEmployees = async () => {
+  const fetchEmployees = async (force = false, signal?: AbortSignal) => {
     setLoading(true);
     setError(null);
     try {
-      const data = await api.get<User[]>('/users');
-      setEmployees(data);
+      const data = await api.get<User[]>('/users', { force, signal });
+      if (!signal?.aborted) setEmployees(data);
     } catch (err: any) {
+      if (isAbortError(err)) return;
       setError(err.message || 'Failed to load employees.');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchEmployees();
+    const controller = new AbortController();
+    fetchEmployees(false, controller.signal);
+    return () => controller.abort();
   }, []);
 
   const openAddUserModal = () => {
@@ -123,11 +127,10 @@ export const EmployeesPage: React.FC = () => {
     }
   };
 
-  if (loading) {
+  if (loading && employees.length === 0) {
     return (
-      <div className="flex items-center justify-center h-64 text-slate-400 gap-2">
-        <RefreshCw className="w-5 h-5 animate-spin text-sky-600" />
-        <span className="text-xs font-medium">Loading staff accounts...</span>
+      <div className="space-y-4">
+        <TableSkeleton rows={5} />
       </div>
     );
   }
@@ -145,7 +148,7 @@ export const EmployeesPage: React.FC = () => {
 
         <div className="flex items-center gap-3">
           <button
-            onClick={fetchEmployees}
+            onClick={() => fetchEmployees(true)}
             className="p-2 text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 shadow-xs"
           >
             <RefreshCw className="w-4 h-4 text-slate-400" />

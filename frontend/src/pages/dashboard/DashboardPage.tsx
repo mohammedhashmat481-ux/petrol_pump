@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Fuel,
@@ -17,7 +17,7 @@ import {
   UserCheck,
   ArrowRight
 } from 'lucide-react';
-import { api } from '../../api/client.js';
+import { api, isAbortError } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.js';
 import { DashboardStats, FuelPriceHistory } from '../../types/index.js';
 import { Badge } from '../../components/common/Badge.js';
@@ -40,22 +40,25 @@ export const DashboardPage: React.FC = () => {
   const [priceReason, setPriceReason] = useState<string>('');
   const [priceSubmitting, setPriceSubmitting] = useState(false);
 
-  const fetchStats = async () => {
+  const fetchStats = useCallback(async (force = false, signal?: AbortSignal) => {
     setLoading(true);
     setError(null);
     try {
-      const data = await api.get<DashboardStats>('/dashboard/stats');
-      setStats(data);
+      const data = await api.get<DashboardStats>('/dashboard/stats', { force, signal });
+      if (!signal?.aborted) setStats(data);
     } catch (err: any) {
+      if (isAbortError(err)) return;
       setError(err.message || 'Failed to load dashboard statistics.');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchStats();
-  }, []);
+    const controller = new AbortController();
+    fetchStats(false, controller.signal);
+    return () => controller.abort();
+  }, [fetchStats]);
 
   const handlePriceUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -69,7 +72,7 @@ export const DashboardPage: React.FC = () => {
       setSelectedFuel(null);
       setNewPrice('');
       setPriceReason('');
-      fetchStats();
+      fetchStats(true);
     } catch (err: any) {
       alert(err.message || 'Failed to update price');
     } finally {
@@ -77,7 +80,38 @@ export const DashboardPage: React.FC = () => {
     }
   };
 
-  if (loading) {
+  const tankMetrics = useMemo(() => {
+    if (!stats) {
+      return {
+        petrolStockLiters: 0,
+        petrolCapacityLiters: 0,
+        petrolFillPct: 0,
+        petrolLowStock: false,
+        dieselStockLiters: 0,
+        dieselCapacityLiters: 0,
+        dieselFillPct: 0,
+        dieselLowStock: false
+      };
+    }
+    const pTanks = stats.tanks.items.filter((t) => t.fuelType?.code === 'MS');
+    const dTanks = stats.tanks.items.filter((t) => t.fuelType?.code === 'HSD');
+    const pStock = pTanks.reduce((sum, t) => sum + Number(t.currentStockLiters || 0), 0);
+    const pCap = pTanks.reduce((sum, t) => sum + Number(t.capacityLiters || 0), 0);
+    const dStock = dTanks.reduce((sum, t) => sum + Number(t.currentStockLiters || 0), 0);
+    const dCap = dTanks.reduce((sum, t) => sum + Number(t.capacityLiters || 0), 0);
+    return {
+      petrolStockLiters: pStock,
+      petrolCapacityLiters: pCap,
+      petrolFillPct: pCap > 0 ? (pStock / pCap) * 100 : 0,
+      petrolLowStock: pTanks.some((t) => t.isLowStock),
+      dieselStockLiters: dStock,
+      dieselCapacityLiters: dCap,
+      dieselFillPct: dCap > 0 ? (dStock / dCap) * 100 : 0,
+      dieselLowStock: dTanks.some((t) => t.isLowStock)
+    };
+  }, [stats]);
+
+  if (loading && !stats) {
     return (
       <div className="space-y-4">
         <CardSkeleton count={4} />
@@ -92,7 +126,7 @@ export const DashboardPage: React.FC = () => {
         title="Failed to Load Operational Data"
         description={error || 'An error occurred while connecting to the database.'}
         actionText="Retry Connection"
-        onAction={fetchStats}
+        onAction={() => fetchStats(true)}
       />
     );
   }
@@ -100,19 +134,16 @@ export const DashboardPage: React.FC = () => {
   const petrol = stats.fuels.find((f) => f.code === 'MS');
   const diesel = stats.fuels.find((f) => f.code === 'HSD');
   const firstName = user?.fullName?.split(' ')[0] || 'Worker';
-
-  const petrolTanks = stats.tanks.items.filter((t) => t.fuelType?.code === 'MS');
-  const dieselTanks = stats.tanks.items.filter((t) => t.fuelType?.code === 'HSD');
-
-  const petrolStockLiters = petrolTanks.reduce((sum, t) => sum + Number(t.currentStockLiters || 0), 0);
-  const petrolCapacityLiters = petrolTanks.reduce((sum, t) => sum + Number(t.capacityLiters || 0), 0);
-  const petrolFillPct = petrolCapacityLiters > 0 ? (petrolStockLiters / petrolCapacityLiters) * 100 : 0;
-  const petrolLowStock = petrolTanks.some((t) => t.isLowStock);
-
-  const dieselStockLiters = dieselTanks.reduce((sum, t) => sum + Number(t.currentStockLiters || 0), 0);
-  const dieselCapacityLiters = dieselTanks.reduce((sum, t) => sum + Number(t.capacityLiters || 0), 0);
-  const dieselFillPct = dieselCapacityLiters > 0 ? (dieselStockLiters / dieselCapacityLiters) * 100 : 0;
-  const dieselLowStock = dieselTanks.some((t) => t.isLowStock);
+  const {
+    petrolStockLiters,
+    petrolCapacityLiters,
+    petrolFillPct,
+    petrolLowStock,
+    dieselStockLiters,
+    dieselCapacityLiters,
+    dieselFillPct,
+    dieselLowStock
+  } = tankMetrics;
 
   // Simple, compact Worker Home screen with big tap targets and easy English
   if (user?.role === 'WORKER') {
@@ -299,7 +330,7 @@ export const DashboardPage: React.FC = () => {
 
         <div className="flex items-center gap-3">
           <button
-            onClick={fetchStats}
+            onClick={() => fetchStats(true)}
             className="px-3 py-2 text-xs font-medium text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 flex items-center gap-1.5 shadow-xs transition-colors"
           >
             <RefreshCw className="w-3.5 h-3.5 text-slate-400" />

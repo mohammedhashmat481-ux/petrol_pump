@@ -84,32 +84,94 @@ export class OwnerSummaryService {
     const nextDay = new Date(targetDate);
     nextDay.setDate(nextDay.getDate() + 1);
 
-    // 2. Fetch Fuel Types
-    const fuelTypes = await prisma.fuelType.findMany();
+    // 2. Run all independent business summary queries concurrently with DB aggregations
+    const [
+      fuelTypes,
+      shiftSessions,
+      creditSalesAgg,
+      creditPaymentsAgg,
+      outstandingCreditAgg,
+      expenseGroups,
+      purchaseItems,
+      tanks,
+      dipReadings,
+      attendanceGroups,
+      openDiscrepancies
+    ] = await Promise.all([
+      prisma.fuelType.findMany({ select: { id: true, code: true, name: true } }),
+      prisma.shiftSession.findMany({
+        where: { shiftDate: targetDate },
+        include: {
+          readings: {
+            include: {
+              nozzle: {
+                include: {
+                  fuelType: { select: { id: true, code: true, name: true } },
+                  dispenser: { select: { id: true, machineNumber: true } }
+                }
+              }
+            }
+          },
+          payments: { select: { paymentMode: true, amount: true } },
+          cashReconciliation: { select: { varianceAmount: true } }
+        }
+      }),
+      prisma.creditSaleTransaction.aggregate({
+        where: { createdAt: { gte: targetDate, lt: nextDay } },
+        _sum: { totalAmount: true }
+      }),
+      prisma.creditPayment.aggregate({
+        where: { paymentDate: { gte: targetDate, lt: nextDay } },
+        _sum: { amountPaid: true }
+      }),
+      prisma.creditCustomer.aggregate({
+        where: { isActive: true },
+        _sum: { currentBalance: true }
+      }),
+      prisma.expense.groupBy({
+        by: ['category'],
+        where: { createdAt: { gte: targetDate, lt: nextDay } },
+        _sum: { amount: true }
+      }),
+      prisma.purchaseOrderItem.findMany({
+        where: {
+          purchaseOrder: {
+            purchaseDate: { gte: targetDate, lt: nextDay },
+            status: 'APPROVED'
+          }
+        },
+        select: {
+          fuelTypeId: true,
+          actualReceivedQuantity: true,
+          fuelType: { select: { code: true } }
+        }
+      }),
+      prisma.tank.findMany({
+        select: {
+          id: true,
+          fuelTypeId: true,
+          currentStockLiters: true,
+          fuelType: { select: { code: true } }
+        }
+      }),
+      prisma.tankDipReading.findMany({
+        where: { readingDate: { gte: targetDate, lt: nextDay } },
+        select: { tankId: true, convertedVolumeLiters: true }
+      }),
+      prisma.employeeAttendance.groupBy({
+        by: ['status'],
+        where: { attendanceDate: targetDate },
+        _count: { id: true }
+      }),
+      prisma.discrepancyRecord.count({
+        where: { status: { in: ['DETECTED', 'ASSIGNED', 'UNDER_REVIEW'] } }
+      })
+    ]);
+
     const msFuel = fuelTypes.find((f) => f.code === 'MS' || f.name.toLowerCase().includes('petrol'));
     const hsdFuel = fuelTypes.find((f) => f.code === 'HSD' || f.name.toLowerCase().includes('diesel'));
 
     // 3. FUEL SALES & NOZZLE READINGS
-    // Fetch all nozzle shift readings for sessions on this date
-    const shiftSessions = await prisma.shiftSession.findMany({
-      where: { shiftDate: targetDate },
-      include: {
-        readings: {
-          include: {
-            nozzle: {
-              include: {
-                fuelType: true,
-                dispenser: true
-              }
-            }
-          }
-        },
-        payments: true,
-        settlement: true,
-        cashReconciliation: true
-      }
-    });
-
     let petrolLitersSold = 0;
     let petrolRevenue = 0;
     let dieselLitersSold = 0;
@@ -133,7 +195,6 @@ export class OwnerSummaryService {
           dieselRevenue += amount;
         }
 
-        // Machine breakdown
         const machineId = reading.nozzle.dispenserId;
         const machineNum = reading.nozzle.dispenser.machineNumber;
         if (!machineMap.has(machineId)) {
@@ -195,68 +256,24 @@ export class OwnerSummaryService {
     const totalCollections = cashCollection + upiCollection + cardCollection + otherDigitalCollection;
 
     // 5. CREDIT (UDHAAR) SALES & PAYMENTS
-    // Credit sales made on this date
-    const creditSales = await prisma.creditSaleTransaction.findMany({
-      where: {
-        createdAt: {
-          gte: targetDate,
-          lt: nextDay
-        }
-      }
-    });
-    const creditSalesAmount = creditSales.reduce((acc, c) => acc + Number(c.totalAmount), 0);
-
-    // Credit payments recovered on this date
-    const creditPayments = await prisma.creditPayment.findMany({
-      where: {
-        paymentDate: {
-          gte: targetDate,
-          lt: nextDay
-        }
-      }
-    });
-    const creditPaymentsReceived = creditPayments.reduce((acc, p) => acc + Number(p.amountPaid), 0);
-
-    // Total outstanding credit across all customer accounts
-    const allCustomers = await prisma.creditCustomer.findMany({ where: { isActive: true } });
-    const totalOutstandingCredit = allCustomers.reduce((acc, cust) => acc + Number(cust.currentBalance), 0);
+    const creditSalesAmount = Number(creditSalesAgg._sum.totalAmount || 0);
+    const creditPaymentsReceived = Number(creditPaymentsAgg._sum.amountPaid || 0);
+    const totalOutstandingCredit = Number(outstandingCreditAgg._sum.currentBalance || 0);
 
     // 6. EXPENSES
-    const expenses = await prisma.expense.findMany({
-      where: {
-        createdAt: {
-          gte: targetDate,
-          lt: nextDay
-        }
-      }
-    });
     let employeeExpenses = 0;
     let officeExpenses = 0;
     let otherExpenses = 0;
 
-    for (const exp of expenses) {
-      const amt = Number(exp.amount);
-      if (exp.category === 'EMPLOYEE_EXPENSE') employeeExpenses += amt;
-      else if (exp.category === 'OFFICE_EXPENSE') officeExpenses += amt;
+    for (const grp of expenseGroups) {
+      const amt = Number(grp._sum.amount || 0);
+      if (grp.category === 'EMPLOYEE_EXPENSE') employeeExpenses += amt;
+      else if (grp.category === 'OFFICE_EXPENSE') officeExpenses += amt;
       else otherExpenses += amt;
     }
     const totalExpenses = employeeExpenses + officeExpenses + otherExpenses;
 
     // 7. STOCK AUDIT (Petrol MS & Diesel HSD)
-    // Purchases received/decanted today
-    const purchaseItems = await prisma.purchaseOrderItem.findMany({
-      where: {
-        purchaseOrder: {
-          purchaseDate: {
-            gte: targetDate,
-            lt: nextDay
-          },
-          status: 'APPROVED'
-        }
-      },
-      include: { fuelType: true }
-    });
-
     let petrolPurchases = 0;
     let dieselPurchases = 0;
     for (const item of purchaseItems) {
@@ -266,47 +283,29 @@ export class OwnerSummaryService {
       if (isDiesel) dieselPurchases += Number(item.actualReceivedQuantity);
     }
 
-    // Tanks for current stock & capacities
-    const tanks = await prisma.tank.findMany({ include: { fuelType: true } });
     const msTanks = tanks.filter((t) => t.fuelTypeId === msFuel?.id || t.fuelType?.code === 'MS');
     const hsdTanks = tanks.filter((t) => t.fuelTypeId === hsdFuel?.id || t.fuelType?.code === 'HSD');
 
     const msCurrentStockSum = msTanks.reduce((acc, t) => acc + Number(t.currentStockLiters), 0);
     const hsdCurrentStockSum = hsdTanks.reduce((acc, t) => acc + Number(t.currentStockLiters), 0);
 
-    // Calculate opening stock: Opening = CurrentStock - PurchasesToday + DispensedToday
     const petrolOpeningStock = Math.max(0, msCurrentStockSum - petrolPurchases + petrolLitersSold);
     const dieselOpeningStock = Math.max(0, hsdCurrentStockSum - dieselPurchases + dieselLitersSold);
 
     const petrolExpectedClosing = Math.max(0, petrolOpeningStock + petrolPurchases - petrolLitersSold);
     const dieselExpectedClosing = Math.max(0, dieselOpeningStock + dieselPurchases - dieselLitersSold);
 
-    // Physical DIP readings on this date (if recorded)
-    const dipReadings = await prisma.tankDipReading.findMany({
-      where: {
-        readingDate: {
-          gte: targetDate,
-          lt: nextDay
-        }
-      },
-      include: { tank: true }
-    });
-
     let petrolPhysicalStock: number | null = null;
     let dieselPhysicalStock: number | null = null;
-    let msDipCount = 0;
-    let hsdDipCount = 0;
 
     for (const dip of dipReadings) {
       const isPetrol = msTanks.some((t) => t.id === dip.tankId);
       const isDiesel = hsdTanks.some((t) => t.id === dip.tankId);
       if (isPetrol) {
         petrolPhysicalStock = (petrolPhysicalStock || 0) + Number(dip.convertedVolumeLiters);
-        msDipCount++;
       }
       if (isDiesel) {
         dieselPhysicalStock = (dieselPhysicalStock || 0) + Number(dip.convertedVolumeLiters);
-        hsdDipCount++;
       }
     }
 
@@ -314,12 +313,15 @@ export class OwnerSummaryService {
     const dieselStockVariance = dieselPhysicalStock !== null ? dieselPhysicalStock - dieselExpectedClosing : null;
 
     // 8. STAFF & SHIFTS
-    const attendanceRecords = await prisma.employeeAttendance.findMany({
-      where: { attendanceDate: targetDate }
-    });
-    const employeesScheduled = attendanceRecords.length;
-    const employeesPresent = attendanceRecords.filter((a) => ['PRESENT', 'LATE', 'HALF_DAY'].includes(a.status)).length;
-    const employeesAbsent = attendanceRecords.filter((a) => a.status === 'ABSENT').length;
+    let employeesScheduled = 0;
+    let employeesPresent = 0;
+    let employeesAbsent = 0;
+    for (const grp of attendanceGroups) {
+      const cnt = grp._count.id;
+      employeesScheduled += cnt;
+      if (['PRESENT', 'LATE', 'HALF_DAY'].includes(grp.status)) employeesPresent += cnt;
+      if (grp.status === 'ABSENT') employeesAbsent += cnt;
+    }
 
     const shiftsCompleted = shiftSessions.filter((s) => ['APPROVED', 'CLOSED'].includes(s.status)).length;
     const shiftsPending = shiftSessions.filter((s) => ['SCHEDULED', 'STARTED', 'SUBMITTED', 'UNDER_VERIFICATION'].includes(s.status)).length;
@@ -336,12 +338,6 @@ export class OwnerSummaryService {
         pendingReconciliations++;
       }
     }
-
-    const openDiscrepancies = await prisma.discrepancyRecord.count({
-      where: {
-        status: { in: ['DETECTED', 'ASSIGNED', 'UNDER_REVIEW'] }
-      }
-    });
 
     // 10. UPSERT IDEMPOTENT SUMMARY RECORD
     const isFinalizing = Boolean(options?.finalize);

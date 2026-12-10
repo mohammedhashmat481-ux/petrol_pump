@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   History,
   Search,
@@ -11,13 +11,14 @@ import {
   Shield,
   FileText
 } from 'lucide-react';
-import { api } from '../../api/client.js';
+import { api, isAbortError } from '../../api/client.js';
 import { AuditLogEntry, AuditLogResponse } from '../../types/index.js';
 import { Badge } from '../../components/common/Badge.js';
 import { Modal } from '../../components/common/Modal.js';
 import { EmptyState } from '../../components/common/EmptyState.js';
 import { ResponsiveTable } from '../../components/common/ResponsiveTable.js';
 import { Pagination } from '../../components/common/Pagination.js';
+import { TableSkeleton } from '../../components/common/Skeleton.js';
 
 export const HistoryPage: React.FC = () => {
   const [logs, setLogs] = useState<AuditLogEntry[]>([]);
@@ -35,34 +36,42 @@ export const HistoryPage: React.FC = () => {
   // Modal inspection
   const [selectedLog, setSelectedLog] = useState<AuditLogEntry | null>(null);
 
-  const loadLogs = async () => {
+  const loadLogs = useCallback(async (force = false, signal?: AbortSignal) => {
     try {
       setLoading(true);
       setError(null);
-      let q = `page=${page}&limit=25`;
+      let q = `page=${page}&limit=50`;
       if (search) q += `&search=${encodeURIComponent(search)}`;
       if (entityFilter) q += `&entityName=${encodeURIComponent(entityFilter)}`;
       if (actionFilter) q += `&action=${encodeURIComponent(actionFilter)}`;
 
-      const data = await api.get<AuditLogResponse>(`/reports/history?${q}`);
-      setLogs(data.logs || []);
-      setTotalPages(data.pagination.totalPages || 1);
-      setTotalCount(data.pagination.total || 0);
+      const data = await api.get<AuditLogResponse>(`/reports/history?${q}`, { force, signal });
+      if (!signal?.aborted) {
+        setLogs(data.logs || []);
+        setTotalPages(data.pagination.totalPages || 1);
+        setTotalCount(data.pagination.total || 0);
+      }
     } catch (err: any) {
+      if (isAbortError(err)) return;
       setError(err.message || 'Failed to load historical audit logs');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
-  };
+  }, [page, search, entityFilter, actionFilter]);
 
   useEffect(() => {
-    loadLogs();
+    const controller = new AbortController();
+    loadLogs(false, controller.signal);
+    return () => controller.abort();
   }, [page, entityFilter, actionFilter]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    setPage(1);
-    loadLogs();
+    if (page !== 1) {
+      setPage(1);
+    } else {
+      loadLogs(true);
+    }
   };
 
   return (
@@ -81,7 +90,7 @@ export const HistoryPage: React.FC = () => {
 
         <div className="flex items-center gap-2.5">
           <button
-            onClick={loadLogs}
+            onClick={() => loadLogs(true)}
             disabled={loading}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors shadow-2xs"
           >
@@ -165,7 +174,9 @@ export const HistoryPage: React.FC = () => {
 
       {/* Audit Log Table */}
       <div className="space-y-0">
-        {logs.length === 0 ? (
+        {loading && logs.length === 0 ? (
+          <TableSkeleton rows={6} />
+        ) : logs.length === 0 ? (
           <div className="bg-white border border-[#E3E8EF] rounded-xl overflow-hidden shadow-xs">
             <EmptyState
               icon={History}

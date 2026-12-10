@@ -131,20 +131,21 @@ export class DiscrepancyService {
           }
         });
 
-        // Generate in-app notifications for all Managers and Owners
+        // Generate in-app notifications for all Managers and Owners in 1 batch query
         const recipients = await tx.user.findMany({
-          where: { role: { in: ['OWNER', 'MANAGER'] }, status: 'ACTIVE' }
+          where: { role: { in: ['OWNER', 'MANAGER'] }, status: 'ACTIVE' },
+          select: { id: true }
         });
 
-        for (const r of recipients) {
-          await tx.discrepancyNotification.create({
-            data: {
+        if (recipients.length > 0) {
+          await tx.discrepancyNotification.createMany({
+            data: recipients.map((r) => ({
               discrepancyId: created.id,
               recipientId: r.id,
               title: `[${input.severity}] ${input.title}`,
               message: `${input.description} (Expected: ${input.expectedValue}, Actual: ${input.actualValue})`,
               severity: input.severity
-            }
+            }))
           });
         }
       }
@@ -159,25 +160,125 @@ export class DiscrepancyService {
    * Run the complete automatic discrepancy scan across meter readings, finance, stock, and operational events
    */
   static async runFullDiscrepancyScan(options?: ScanOptions) {
-    const thresholds = await this.getThresholds();
+    // Run thresholds and primary datasets concurrently
+    const [
+      thresholds,
+      readings,
+      sessions,
+      dips,
+      purchases,
+      duplicateBills,
+      duplicateShifts,
+      activeUnclosedSessions,
+      unapprovedRevisions
+    ] = await Promise.all([
+      this.getThresholds(),
+      prisma.nozzleShiftReading.findMany({
+        where: {
+          ...(options?.shiftSessionId ? { shiftSessionId: options.shiftSessionId } : {}),
+          ...(options?.nozzleId ? { nozzleId: options.nozzleId } : {})
+        },
+        include: {
+          nozzle: { include: { dispenser: true, fuelType: true } },
+          shiftSession: { select: { id: true, status: true, shiftMaster: { select: { name: true } } } }
+        },
+        take: 200,
+        orderBy: { createdAt: 'desc' }
+      }),
+      prisma.shiftSession.findMany({
+        where: {
+          ...(options?.shiftSessionId ? { id: options.shiftSessionId } : {}),
+          status: { in: ['SUBMITTED', 'UNDER_VERIFICATION', 'APPROVED', 'CLOSED'] }
+        },
+        include: {
+          settlement: true,
+          cashReconciliation: { select: { actualPhysicalCash: true } }
+        },
+        take: 100,
+        orderBy: { createdAt: 'desc' }
+      }),
+      prisma.tankDipReading.findMany({
+        where: {
+          ...(options?.tankId ? { tankId: options.tankId } : {})
+        },
+        include: {
+          tank: { select: { id: true, identifier: true, name: true } }
+        },
+        take: 100,
+        orderBy: { createdAt: 'desc' }
+      }),
+      prisma.purchaseOrder.findMany({
+        where: {
+          ...(options?.purchaseOrderId ? { id: options.purchaseOrderId } : {}),
+          status: { in: ['VERIFIED', 'APPROVED'] }
+        },
+        include: {
+          supplier: { select: { name: true } }
+        },
+        take: 50,
+        orderBy: { createdAt: 'desc' }
+      }),
+      prisma.creditSaleTransaction.groupBy({
+        by: ['billNumber'],
+        _count: { billNumber: true },
+        having: { billNumber: { _count: { gt: 1 } } }
+      }),
+      prisma.shiftSession.groupBy({
+        by: ['shiftMasterId', 'shiftDate', 'sessionNumber'],
+        _count: { id: true },
+        having: { id: { _count: { gt: 1 } } }
+      }),
+      prisma.shiftSession.findMany({
+        where: {
+          status: { in: ['SCHEDULED', 'STARTED'] }
+        },
+        include: {
+          shiftMaster: { select: { name: true } },
+          openedBy: { select: { fullName: true } }
+        },
+        take: 50,
+        orderBy: { startedAt: 'asc' }
+      }),
+      prisma.readingRevision.findMany({
+        where: {
+          reading: { isVerified: false }
+        },
+        include: {
+          reading: { include: { nozzle: { select: { nozzleNumber: true } } } },
+          changedBy: { select: { fullName: true } }
+        },
+        take: 20
+      })
+    ]);
+
     const createdAlerts: any[] = [];
 
-    // =================================================================
-    // 1. METER READINGS & SALES CALCULATIONS
-    // =================================================================
-    const readings = await prisma.nozzleShiftReading.findMany({
-      where: {
-        ...(options?.shiftSessionId ? { shiftSessionId: options.shiftSessionId } : {}),
-        ...(options?.nozzleId ? { nozzleId: options.nozzleId } : {})
-      },
-      include: {
-        nozzle: { include: { dispenser: true, fuelType: true } },
-        shiftSession: { include: { shiftMaster: true } },
-        attendant: true
-      },
-      take: 200,
-      orderBy: { createdAt: 'desc' }
-    });
+    // Preload recent approved readings across all scanned nozzles in 1 query (eliminates N+1 inside loop)
+    const distinctNozzleIds = Array.from(new Set(readings.map((r) => r.nozzleId)));
+    const allApprovedReadings = distinctNozzleIds.length > 0
+      ? await prisma.nozzleShiftReading.findMany({
+          where: {
+            nozzleId: { in: distinctNozzleIds },
+            shiftSession: { status: { in: ['APPROVED', 'CLOSED'] } }
+          },
+          select: {
+            nozzleId: true,
+            shiftSessionId: true,
+            closingMeter: true
+          },
+          orderBy: [{ shiftSession: { approvedAt: 'desc' } }, { createdAt: 'desc' }]
+        })
+      : [];
+
+    const approvedByNozzle = new Map<string, Array<{ shiftSessionId: string; closingMeter: any }>>();
+    for (const ar of allApprovedReadings) {
+      const list = approvedByNozzle.get(ar.nozzleId);
+      if (list) {
+        if (list.length < 3) list.push(ar);
+      } else {
+        approvedByNozzle.set(ar.nozzleId, [ar]);
+      }
+    }
 
     for (const r of readings) {
       const opening = Number(r.openingMeter);
@@ -188,14 +289,8 @@ export class DiscrepancyService {
       const price = Number(r.pricePerLiter);
 
       // Check 1: Opening reading does not match previous approved closing reading
-      const lastApproved = await prisma.nozzleShiftReading.findFirst({
-        where: {
-          nozzleId: r.nozzleId,
-          shiftSessionId: { not: r.shiftSessionId },
-          shiftSession: { status: { in: ['APPROVED', 'CLOSED'] } }
-        },
-        orderBy: [{ shiftSession: { approvedAt: 'desc' } }, { createdAt: 'desc' }]
-      });
+      const candidates = approvedByNozzle.get(r.nozzleId) || [];
+      const lastApproved = candidates.find((c) => c.shiftSessionId !== r.shiftSessionId);
 
       if (lastApproved) {
         const expectedOpening = Number(lastApproved.closingMeter);
@@ -320,24 +415,6 @@ export class DiscrepancyService {
     // =================================================================
     // 2. FINANCIAL, CASH & PAYMENT SETTLEMENTS
     // =================================================================
-    const sessions = await prisma.shiftSession.findMany({
-      where: {
-        ...(options?.shiftSessionId ? { id: options.shiftSessionId } : {}),
-        status: { in: ['SUBMITTED', 'UNDER_VERIFICATION', 'APPROVED', 'CLOSED'] }
-      },
-      include: {
-        settlement: true,
-        cashReconciliation: true,
-        readings: true,
-        payments: true,
-        creditSales: true,
-        expenses: true,
-        openedBy: true
-      },
-      take: 100,
-      orderBy: { createdAt: 'desc' }
-    });
-
     for (const session of sessions) {
       if (session.settlement) {
         const gross = Number(session.settlement.grossRevenue);
@@ -346,7 +423,6 @@ export class DiscrepancyService {
         const cashCollected = Number(session.settlement.cashCollected);
         const variance = Number(session.settlement.varianceAmount);
 
-        // Check 7: Payment collection does not match sales
         const settlementDiff = Math.abs(gross - accounted);
         if (settlementDiff > 1.0) {
           const alert = await this.recordDiscrepancy({
@@ -364,7 +440,6 @@ export class DiscrepancyService {
           createdAlerts.push(alert);
         }
 
-        // Check 8: Physical cash differs from expected cash
         if (Math.abs(variance) >= thresholds.cashVarianceWarningThreshold) {
           const alert = await this.recordDiscrepancy({
             category: 'FINANCIAL',
@@ -382,7 +457,6 @@ export class DiscrepancyService {
         }
       }
 
-      // Check 9: Cash denomination total differs from physical cash entered
       if (session.cashReconciliation && session.settlement) {
         const reconPhysical = Number(session.cashReconciliation.actualPhysicalCash);
         const settlementCash = Number(session.settlement.cashCollected);
@@ -407,24 +481,11 @@ export class DiscrepancyService {
     // =================================================================
     // 3. PHYSICAL STOCK & TANK DIP AUDITING
     // =================================================================
-    const dips = await prisma.tankDipReading.findMany({
-      where: {
-        ...(options?.tankId ? { tankId: options.tankId } : {})
-      },
-      include: {
-        tank: { include: { fuelType: true } },
-        enteredBy: true
-      },
-      take: 100,
-      orderBy: { createdAt: 'desc' }
-    });
-
     for (const dip of dips) {
       const expStock = Number(dip.expectedClosingStock);
       const actStock = Number(dip.actualPhysicalStock);
       const diff = Number(dip.varianceLiters);
 
-      // Check 10: Stock ledger differs from physical stock beyond threshold
       if (Math.abs(diff) >= thresholds.stockDipToleranceLiters) {
         const alert = await this.recordDiscrepancy({
           category: 'STOCK',
@@ -445,26 +506,11 @@ export class DiscrepancyService {
     // =================================================================
     // 4. PURCHASE ORDER & DECANTATION VARIANCES
     // =================================================================
-    const purchases = await prisma.purchaseOrder.findMany({
-      where: {
-        ...(options?.purchaseOrderId ? { id: options.purchaseOrderId } : {}),
-        status: { in: ['VERIFIED', 'APPROVED'] }
-      },
-      include: {
-        supplier: true,
-        items: true,
-        createdBy: true
-      },
-      take: 50,
-      orderBy: { createdAt: 'desc' }
-    });
-
     for (const po of purchases) {
       const invQty = Number(po.totalInvoiceQuantity);
       const recQty = Number(po.totalReceivedQuantity);
       const shortage = Number(po.totalShortageQuantity);
 
-      // Check 11: Purchase invoice quantity differs from received quantity
       if (Math.abs(shortage) > thresholds.purchaseQuantityToleranceLiters) {
         const alert = await this.recordDiscrepancy({
           category: 'PURCHASE',
@@ -485,17 +531,10 @@ export class DiscrepancyService {
     // =================================================================
     // 5. DUPLICATE TRANSACTIONS & SHIFT SUBMISSIONS
     // =================================================================
-    // Check 12: Duplicate credit bill numbers
-    const duplicateBills = await prisma.creditSaleTransaction.groupBy({
-      by: ['billNumber'],
-      _count: { billNumber: true },
-      having: { billNumber: { _count: { gt: 1 } } }
-    });
-
     for (const dup of duplicateBills) {
       const dupRecord = await prisma.creditSaleTransaction.findFirst({
         where: { billNumber: dup.billNumber },
-        include: { shiftSession: true, customer: true }
+        select: { shiftSessionId: true, workerId: true }
       });
       if (dupRecord) {
         const alert = await this.recordDiscrepancy({
@@ -514,13 +553,6 @@ export class DiscrepancyService {
       }
     }
 
-    // Check 13: Duplicate shift submission (Multiple sessions for same master on same day with submitted status)
-    const duplicateShifts = await prisma.shiftSession.groupBy({
-      by: ['shiftMasterId', 'shiftDate', 'sessionNumber'],
-      _count: { id: true },
-      having: { id: { _count: { gt: 1 } } }
-    });
-
     for (const dup of duplicateShifts) {
       const session = await prisma.shiftSession.findFirst({
         where: {
@@ -528,7 +560,7 @@ export class DiscrepancyService {
           shiftDate: dup.shiftDate,
           sessionNumber: dup.sessionNumber
         },
-        include: { shiftMaster: true }
+        select: { id: true, shiftDate: true, openedById: true, shiftMaster: { select: { name: true } } }
       });
       if (session) {
         const alert = await this.recordDiscrepancy({
@@ -549,18 +581,10 @@ export class DiscrepancyService {
     // =================================================================
     // 6. MISSING SHIFT CLOSING (ELAPSED SHIFTS UNCLOSED)
     // =================================================================
-    // Check 14: Shift started but not closed past expected duration + grace hours
     const now = new Date();
-    const activeUnclosedSessions = await prisma.shiftSession.findMany({
-      where: {
-        status: { in: ['SCHEDULED', 'STARTED'] }
-      },
-      include: { shiftMaster: true, openedBy: true }
-    });
-
     for (const s of activeUnclosedSessions) {
       const hoursElapsed = (now.getTime() - new Date(s.startedAt).getTime()) / (1000 * 60 * 60);
-      const maxAllowedHours = 12.0 + thresholds.shiftClosingGraceHours; // standard 8-12h shift + grace
+      const maxAllowedHours = 12.0 + thresholds.shiftClosingGraceHours;
       if (hoursElapsed > maxAllowedHours) {
         const alert = await this.recordDiscrepancy({
           category: 'OPERATIONAL',
@@ -581,18 +605,6 @@ export class DiscrepancyService {
     // =================================================================
     // 7. UNAPPROVED HISTORICAL CHANGES
     // =================================================================
-    // Check 15: Meter reading revisions or stock adjustments modified without manager sign-off
-    const unapprovedRevisions = await prisma.readingRevision.findMany({
-      where: {
-        reading: { isVerified: false }
-      },
-      include: {
-        reading: { include: { nozzle: true, shiftSession: true } },
-        changedBy: true
-      },
-      take: 20
-    });
-
     for (const rev of unapprovedRevisions) {
       const alert = await this.recordDiscrepancy({
         category: 'SECURITY',

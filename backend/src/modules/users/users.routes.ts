@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { prisma } from '../../core/prisma.js';
 import { sendSuccess } from '../../core/response.js';
 import { NotFoundError, ConflictError } from '../../core/errors.js';
-import { authMiddleware } from '../../middlewares/auth.middleware.js';
+import { authMiddleware, invalidateAuthUserCache } from '../../middlewares/auth.middleware.js';
 import { requireRole } from '../../middlewares/rbac.middleware.js';
 import { validate } from '../../middlewares/validate.middleware.js';
 
@@ -105,17 +105,16 @@ router.post(
     try {
       const { email, phone, fullName, password, role, designation } = req.body;
 
-      // Check unique phone
-      const existingPhone = await prisma.user.findUnique({ where: { phone } });
+      // Check unique phone and email concurrently
+      const [existingPhone, existingEmail] = await Promise.all([
+        prisma.user.findUnique({ where: { phone }, select: { id: true } }),
+        email ? prisma.user.findUnique({ where: { email }, select: { id: true } }) : Promise.resolve(null)
+      ]);
       if (existingPhone) {
         throw new ConflictError('A user with this phone number already exists.');
       }
-
-      if (email) {
-        const existingEmail = await prisma.user.findUnique({ where: { email } });
-        if (existingEmail) {
-          throw new ConflictError('A user with this email already exists.');
-        }
+      if (existingEmail) {
+        throw new ConflictError('A user with this email already exists.');
       }
 
       const salt = await bcrypt.genSalt(10);
@@ -208,7 +207,18 @@ router.put(
       const { id } = req.params;
       const { email, phone, fullName, role, designation, status } = req.body;
 
-      const existing = await prisma.user.findUnique({ where: { id } });
+      const existing = await prisma.user.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          email: true,
+          phone: true,
+          fullName: true,
+          role: true,
+          designation: true,
+          status: true
+        }
+      });
       if (!existing) {
         throw new NotFoundError('Employee not found');
       }
@@ -251,6 +261,7 @@ router.put(
         }
       });
 
+      invalidateAuthUserCache(id);
       return sendSuccess(res, updated, 'Employee updated successfully');
     } catch (error) {
       next(error);
@@ -277,6 +288,7 @@ router.patch(
         select: { id: true, fullName: true, status: true }
       });
 
+      invalidateAuthUserCache(id);
       return sendSuccess(res, updated, `Employee status changed to ${newStatus}`);
     } catch (error) {
       next(error);
@@ -316,6 +328,7 @@ router.post(
         }
       });
 
+      invalidateAuthUserCache(id);
       return sendSuccess(res, null, 'Employee password reset successfully');
     } catch (error) {
       next(error);

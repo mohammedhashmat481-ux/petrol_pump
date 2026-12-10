@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   ShieldAlert,
   AlertTriangle,
@@ -22,7 +22,7 @@ import {
   XCircle,
   FileText
 } from 'lucide-react';
-import { api } from '../../api/client.js';
+import { api, isAbortError } from '../../api/client.js';
 import {
   DiscrepancyRecord,
   DiscrepancyStats,
@@ -35,6 +35,19 @@ import {
 import { Badge } from '../../components/common/Badge.js';
 import { Modal } from '../../components/common/Modal.js';
 import { EmptyState } from '../../components/common/EmptyState.js';
+import { ResponsiveTable } from '../../components/common/ResponsiveTable.js';
+import { Pagination } from '../../components/common/Pagination.js';
+import { TableSkeleton } from '../../components/common/Skeleton.js';
+
+interface PaginatedDiscrepancies {
+  items: DiscrepancyRecord[];
+  pagination: {
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+  };
+}
 
 export const DiscrepanciesPage: React.FC = () => {
   const [discrepancies, setDiscrepancies] = useState<DiscrepancyRecord[]>([]);
@@ -46,11 +59,15 @@ export const DiscrepanciesPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [successToast, setSuccessToast] = useState<string | null>(null);
 
-  // Filters
+  // Filters & Pagination
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [selectedSeverity, setSelectedSeverity] = useState<string>('ALL');
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [debouncedSearch, setDebouncedSearch] = useState<string>('');
+  const [page, setPage] = useState<number>(1);
+  const [totalCount, setTotalCount] = useState<number>(0);
+  const toastTimerRef = useRef<number | null>(null);
 
   // Modals
   const [detailModalOpen, setDetailModalOpen] = useState(false);
@@ -68,44 +85,95 @@ export const DiscrepanciesPage: React.FC = () => {
   const [thresholdForm, setThresholdForm] = useState<Partial<DiscrepancyThresholdConfig>>({});
   const [savingThresholds, setSavingThresholds] = useState(false);
 
-  const showToast = (msg: string) => {
+  const showToast = useCallback((msg: string) => {
     setSuccessToast(msg);
-    setTimeout(() => setSuccessToast(null), 4000);
-  };
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setSuccessToast(null), 4000);
+  }, []);
 
-  const fetchData = async () => {
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  // Debounce search input cleanly (prevents spamming API on every keystroke)
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setPage(1);
+      setDebouncedSearch(searchQuery);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  // Fetch static references + stats once on mount
+  const fetchMeta = useCallback(async (force = false, signal?: AbortSignal) => {
+    try {
+      const [statsData, threshData, usersData] = await Promise.all([
+        api.get<DiscrepancyStats>('/discrepancies/stats', { force, signal }),
+        api.get<DiscrepancyThresholdConfig>('/discrepancies/thresholds', { force, signal }),
+        api.get<User[]>('/users', { signal })
+      ]);
+      if (signal?.aborted) return;
+      setStats(statsData);
+      setThresholds(threshData);
+      setThresholdForm(threshData);
+      setManagers(usersData.filter((u) => u.role === 'MANAGER' || u.role === 'OWNER'));
+    } catch (err) {
+      if (!isAbortError(err)) {
+        console.error('Failed to load alert metadata', err);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchMeta(false, controller.signal);
+    return () => controller.abort();
+  }, [fetchMeta]);
+
+  const fetchDiscrepancies = useCallback(async (force = false, signal?: AbortSignal) => {
     setLoading(true);
     setError(null);
     try {
       const queryParams = new URLSearchParams();
+      queryParams.append('page', String(page));
+      queryParams.append('limit', '50');
       if (selectedCategory !== 'ALL') queryParams.append('category', selectedCategory);
       if (selectedSeverity !== 'ALL') queryParams.append('severity', selectedSeverity);
       if (selectedStatus !== 'ALL') queryParams.append('status', selectedStatus);
-      if (searchQuery) queryParams.append('search', searchQuery);
-      const queryString = queryParams.toString() ? `?${queryParams.toString()}` : '';
+      if (debouncedSearch) queryParams.append('search', debouncedSearch);
 
-      const [statsData, listData, threshData, usersData] = await Promise.all([
-        api.get<DiscrepancyStats>('/discrepancies/stats'),
-        api.get<DiscrepancyRecord[]>(`/discrepancies${queryString}`),
-        api.get<DiscrepancyThresholdConfig>('/discrepancies/thresholds'),
-        api.get<User[]>('/users')
-      ]);
-
-      setStats(statsData);
-      setDiscrepancies(listData);
-      setThresholds(threshData);
-      setThresholdForm(threshData);
-      setManagers(usersData.filter((u) => u.role === 'MANAGER' || u.role === 'OWNER'));
+      const res = await api.get<PaginatedDiscrepancies | DiscrepancyRecord[]>(
+        `/discrepancies?${queryParams.toString()}`,
+        { force, signal }
+      );
+      if (signal?.aborted) return;
+      if (Array.isArray(res)) {
+        setDiscrepancies(res);
+        setTotalCount(res.length);
+      } else {
+        setDiscrepancies(res.items || []);
+        setTotalCount(res.pagination?.total || 0);
+      }
     } catch (err: any) {
+      if (isAbortError(err)) return;
       setError(err.message || 'Failed to load discrepancies');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
-  };
+  }, [page, selectedCategory, selectedSeverity, selectedStatus, debouncedSearch]);
 
   useEffect(() => {
-    fetchData();
-  }, [selectedCategory, selectedSeverity, selectedStatus, searchQuery]);
+    const controller = new AbortController();
+    fetchDiscrepancies(false, controller.signal);
+    return () => controller.abort();
+  }, [fetchDiscrepancies]);
+
+  const refreshAll = useCallback(() => {
+    fetchMeta(true);
+    fetchDiscrepancies(true);
+  }, [fetchMeta, fetchDiscrepancies]);
 
   const handleRunScan = async () => {
     setScanning(true);
@@ -117,7 +185,7 @@ export const DiscrepanciesPage: React.FC = () => {
       showToast(
         `Discrepancy scan completed: ${res.totalScanned} records audited, ${res.discrepanciesFlagged} new alerts detected.`
       );
-      fetchData();
+      refreshAll();
     } catch (err: any) {
       alert(err.message || 'Failed to run discrepancy scan');
     } finally {
@@ -175,7 +243,7 @@ export const DiscrepanciesPage: React.FC = () => {
       }
 
       setDetailModalOpen(false);
-      fetchData();
+      refreshAll();
     } catch (err: any) {
       alert(err.message || 'Workflow action failed');
     } finally {
@@ -200,7 +268,7 @@ export const DiscrepanciesPage: React.FC = () => {
       });
       showToast('Discrepancy detection thresholds updated successfully.');
       setThresholdModalOpen(false);
-      fetchData();
+      fetchMeta(true);
     } catch (err: any) {
       alert(err.message || 'Failed to update thresholds');
     } finally {
@@ -361,23 +429,26 @@ export const DiscrepanciesPage: React.FC = () => {
       </div>
 
       {/* FILTER CONTROLS & SEARCH BAR */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col md:flex-row items-center justify-between gap-3">
-        <div className="flex items-center gap-2 w-full md:w-auto">
-          <div className="relative w-full md:w-72">
+      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+          <div className="relative w-full sm:w-72">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search by ID, title or description..."
-              className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-rose-500"
+              className="w-full pl-9 pr-3 py-1.5 min-h-[38px] bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-rose-500"
             />
           </div>
 
           <select
             value={selectedSeverity}
-            onChange={(e) => setSelectedSeverity(e.target.value)}
-            className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700"
+            onChange={(e) => {
+              setSelectedSeverity(e.target.value);
+              setPage(1);
+            }}
+            className="px-3 py-1.5 min-h-[38px] bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700"
           >
             <option value="ALL">All Severities</option>
             <option value="CRITICAL">Critical Only</option>
@@ -387,8 +458,11 @@ export const DiscrepanciesPage: React.FC = () => {
 
           <select
             value={selectedStatus}
-            onChange={(e) => setSelectedStatus(e.target.value)}
-            className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700"
+            onChange={(e) => {
+              setSelectedStatus(e.target.value);
+              setPage(1);
+            }}
+            className="px-3 py-1.5 min-h-[38px] bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700"
           >
             <option value="ALL">All Statuses</option>
             <option value="DETECTED">Detected (New)</option>
@@ -399,18 +473,15 @@ export const DiscrepanciesPage: React.FC = () => {
           </select>
         </div>
 
-        <span className="text-xs text-slate-500 font-medium">
-          Showing <span className="font-bold text-slate-800">{discrepancies.length}</span> alert
-          records
+        <span className="text-xs text-slate-500 font-medium shrink-0">
+          Showing <span className="font-bold text-slate-800">{discrepancies.length}</span> of{' '}
+          <span className="font-bold text-slate-800">{totalCount}</span> alerts
         </span>
       </div>
 
       {/* DISCREPANCIES LIST TABLE */}
-      {loading ? (
-        <div className="flex items-center justify-center h-64 text-slate-400 gap-2">
-          <RefreshCw className="w-5 h-5 animate-spin text-rose-600" />
-          <span className="text-xs font-medium">Auditing discrepancy records...</span>
-        </div>
+      {loading && discrepancies.length === 0 ? (
+        <TableSkeleton rows={6} />
       ) : discrepancies.length === 0 ? (
         <EmptyState
           icon={CheckCircle2}
@@ -420,97 +491,89 @@ export const DiscrepanciesPage: React.FC = () => {
           onAction={handleRunScan}
         />
       ) : (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
-              <tr>
-                <th className="py-3 px-4">Discrepancy ID</th>
-                <th className="py-3 px-4">Alert Title & Event Details</th>
-                <th className="py-3 px-4">Severity</th>
-                <th className="py-3 px-4">Expected vs Actual</th>
-                <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-4">Assigned / Time</th>
-                <th className="py-3 px-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-slate-700">
-              {discrepancies.map((d) => (
-                <tr key={d.id} className="hover:bg-slate-50/70 transition-colors">
-                  {/* ID & Category */}
-                  <td className="py-3 px-4">
-                    <span className="font-mono font-bold text-slate-900 block">
-                      {d.discrepancyNumber}
-                    </span>
-                    <span className="text-[10px] text-slate-400 uppercase font-semibold">
-                      {d.category}
-                    </span>
-                  </td>
-
-                  {/* Title & Description */}
-                  <td className="py-3 px-4 max-w-xs">
+        <div className="space-y-0">
+          <ResponsiveTable
+            data={discrepancies}
+            keyExtractor={(d) => d.id}
+            columns={[
+              {
+                key: 'id',
+                header: 'Discrepancy ID',
+                render: (d) => (
+                  <div>
+                    <span className="font-mono font-bold text-slate-900 block">{d.discrepancyNumber}</span>
+                    <span className="text-[10px] text-slate-400 uppercase font-semibold">{d.category}</span>
+                  </div>
+                )
+              },
+              {
+                key: 'details',
+                header: 'Alert Title & Details',
+                render: (d) => (
+                  <div className="max-w-xs">
                     <span className="font-bold text-slate-800 block text-xs">{d.title}</span>
-                    <span className="text-[11px] text-slate-500 line-clamp-1 mt-0.5">
-                      {d.description}
-                    </span>
-                    <div className="flex items-center gap-1.5 mt-1 text-[10px] text-slate-400 font-medium">
+                    <span className="text-[11px] text-slate-500 line-clamp-1 mt-0.5">{d.description}</span>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px] text-slate-400 font-medium">
                       {d.nozzle && <span>Nozzle: {d.nozzle.nozzleNumber}</span>}
                       {d.shiftSession && <span>• Shift: {d.shiftSession.shiftMaster?.name}</span>}
                       {d.tank && <span>• Tank: {d.tank.identifier}</span>}
                       {d.purchaseOrder && <span>• PO: {d.purchaseOrder.invoiceNumber}</span>}
                     </div>
-                  </td>
-
-                  {/* Severity */}
-                  <td className="py-3 px-4">
-                    <Badge
-                      variant={
-                        d.severity === 'CRITICAL'
-                          ? 'danger'
-                          : d.severity === 'WARNING'
-                          ? 'warning'
-                          : 'info'
-                      }
-                    >
-                      {d.severity}
-                    </Badge>
-                  </td>
-
-                  {/* Expected vs Actual */}
-                  <td className="py-3 px-4 font-mono text-[11px]">
+                  </div>
+                )
+              },
+              {
+                key: 'severity',
+                header: 'Severity',
+                render: (d) => (
+                  <Badge variant={d.severity === 'CRITICAL' ? 'danger' : d.severity === 'WARNING' ? 'warning' : 'info'}>
+                    {d.severity}
+                  </Badge>
+                )
+              },
+              {
+                key: 'values',
+                header: 'Expected vs Actual',
+                hideOnTablet: true,
+                render: (d) => (
+                  <div className="font-mono text-[11px]">
                     <div className="text-slate-500">Exp: {d.expectedValue}</div>
                     <div className="font-bold text-slate-800">Act: {d.actualValue}</div>
                     {d.difference && (
-                      <div
-                        className={`font-semibold ${
-                          d.difference.startsWith('-') ? 'text-rose-600' : 'text-amber-600'
-                        }`}
-                      >
+                      <div className={`font-semibold ${d.difference.startsWith('-') ? 'text-rose-600' : 'text-amber-600'}`}>
                         Diff: {d.difference}
                       </div>
                     )}
-                  </td>
-
-                  {/* Status */}
-                  <td className="py-3 px-4">
-                    <Badge
-                      variant={
-                        d.status === 'RESOLVED'
-                          ? 'success'
-                          : d.status === 'UNDER_REVIEW'
-                          ? 'warning'
-                          : d.status === 'ASSIGNED'
-                          ? 'info'
-                          : d.status === 'REJECTED'
-                          ? 'neutral'
-                          : 'danger'
-                      }
-                    >
-                      {d.status.replace('_', ' ')}
-                    </Badge>
-                  </td>
-
-                  {/* Assigned / Timestamp */}
-                  <td className="py-3 px-4">
+                  </div>
+                )
+              },
+              {
+                key: 'status',
+                header: 'Status',
+                render: (d) => (
+                  <Badge
+                    variant={
+                      d.status === 'RESOLVED'
+                        ? 'success'
+                        : d.status === 'UNDER_REVIEW'
+                        ? 'warning'
+                        : d.status === 'ASSIGNED'
+                        ? 'info'
+                        : d.status === 'REJECTED'
+                        ? 'neutral'
+                        : 'danger'
+                    }
+                  >
+                    {d.status.replace('_', ' ')}
+                  </Badge>
+                )
+              },
+              {
+                key: 'assigned',
+                header: 'Assigned / Time',
+                hideOnTablet: true,
+                render: (d) => (
+                  <div>
                     <span className="font-medium text-slate-700 block">
                       {d.assignedManager?.fullName || 'Unassigned'}
                     </span>
@@ -522,23 +585,78 @@ export const DiscrepanciesPage: React.FC = () => {
                       })}
                       , {new Date(d.detectedAt).toLocaleDateString('en-IN')}
                     </span>
-                  </td>
+                  </div>
+                )
+              },
+              {
+                key: 'action',
+                header: 'Actions',
+                align: 'right',
+                render: (d) => (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenDetail(d.id)}
+                    className="px-3 py-1.5 bg-slate-900 hover:bg-black text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>Inspect</span>
+                  </button>
+                )
+              }
+            ]}
+            renderMobileCard={(d) => (
+              <div className="space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-mono text-xs font-bold text-slate-900">{d.discrepancyNumber}</span>
+                      <Badge variant={d.severity === 'CRITICAL' ? 'danger' : d.severity === 'WARNING' ? 'warning' : 'info'}>
+                        {d.severity}
+                      </Badge>
+                    </div>
+                    <p className="text-xs font-bold text-slate-800 mt-1">{d.title}</p>
+                    <p className="text-[11px] text-slate-500 line-clamp-2 mt-0.5">{d.description}</p>
+                  </div>
+                  <Badge
+                    variant={
+                      d.status === 'RESOLVED'
+                        ? 'success'
+                        : d.status === 'UNDER_REVIEW'
+                        ? 'warning'
+                        : d.status === 'ASSIGNED'
+                        ? 'info'
+                        : d.status === 'REJECTED'
+                        ? 'neutral'
+                        : 'danger'
+                    }
+                  >
+                    {d.status.replace('_', ' ')}
+                  </Badge>
+                </div>
 
-                  {/* Action */}
-                  <td className="py-3 px-4 text-right">
-                    <button
-                      type="button"
-                      onClick={() => handleOpenDetail(d.id)}
-                      className="px-3 py-1.5 bg-slate-900 hover:bg-black text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 ml-auto shadow-xs"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      <span>Inspect</span>
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
+                  <div className="font-mono text-[11px] text-slate-600">
+                    <span>Act: <strong className="text-slate-900">{d.actualValue}</strong></span>
+                    {d.difference && <span className="ml-2 text-amber-700 font-semibold">({d.difference})</span>}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenDetail(d.id)}
+                    className="px-3 py-2 min-h-[38px] bg-slate-900 hover:bg-black text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>Inspect</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          />
+
+          {totalCount > 50 && (
+            <div className="rounded-b-xl overflow-hidden border border-t-0 border-[#E3E8EF]">
+              <Pagination page={page} pageSize={50} total={totalCount} onPageChange={(p) => setPage(p)} />
+            </div>
+          )}
         </div>
       )}
 

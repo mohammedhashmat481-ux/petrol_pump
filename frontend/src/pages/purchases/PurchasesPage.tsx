@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Truck,
   Plus,
@@ -15,7 +15,7 @@ import {
   Trash2,
   Check
 } from 'lucide-react';
-import { api } from '../../api/client.js';
+import { api, isAbortError } from '../../api/client.js';
 import {
   PurchaseOrder,
   Supplier,
@@ -26,6 +26,7 @@ import {
 import { Badge } from '../../components/common/Badge.js';
 import { Modal } from '../../components/common/Modal.js';
 import { EmptyState } from '../../components/common/EmptyState.js';
+import { TableSkeleton } from '../../components/common/Skeleton.js';
 
 interface ItemFormState {
   fuelTypeId: string;
@@ -73,34 +74,53 @@ export const PurchasesPage: React.FC = () => {
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
   const [rejectionReason, setRejectionReason] = useState('');
 
-  const loadData = async () => {
+  const loadReferences = useCallback(async (signal?: AbortSignal) => {
     try {
-      setLoading(true);
-      setError(null);
-
-      const [purchasesRes, suppliersRes, fuelsRes, tanksRes] = await Promise.all([
-        api.get<PurchaseOrder[]>(`/purchases${statusFilter ? `?status=${statusFilter}` : ''}`),
-        api.get<Supplier[]>('/suppliers'),
-        api.get<FuelType[]>('/fuels'),
-        api.get<Tank[]>('/tanks')
+      const [suppliersRes, fuelsRes, tanksRes] = await Promise.all([
+        api.get<Supplier[]>('/suppliers', { signal }),
+        api.get<FuelType[]>('/fuels', { signal }),
+        api.get<Tank[]>('/tanks', { signal })
       ]);
-
-      setPurchases(purchasesRes || []);
+      if (signal?.aborted) return;
       setSuppliers(suppliersRes || []);
       if (suppliersRes && suppliersRes.length > 0 && !supplierId) {
         setSupplierId(suppliersRes[0].id);
       }
       setFuelTypes(fuelsRes || []);
       setTanks(tanksRes || []);
+    } catch (err) {
+      if (isAbortError(err)) return;
+      console.error('Failed to load purchase references:', err);
+    }
+  }, [supplierId]);
+
+  const loadData = useCallback(async (force = false, signal?: AbortSignal) => {
+    try {
+      setLoading(true);
+      setError(null);
+      const purchasesRes = await api.get<PurchaseOrder[]>(
+        `/purchases${statusFilter ? `?status=${statusFilter}` : ''}`,
+        { force, signal }
+      );
+      if (!signal?.aborted) setPurchases(purchasesRes || []);
     } catch (err: any) {
+      if (isAbortError(err)) return;
       setError(err.message || 'Failed to load purchase records');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
-  };
+  }, [statusFilter]);
 
   useEffect(() => {
-    loadData();
+    const controller = new AbortController();
+    loadReferences(controller.signal);
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadData(false, controller.signal);
+    return () => controller.abort();
   }, [statusFilter]);
 
   const openCreateModal = () => {
@@ -325,7 +345,7 @@ export const PurchasesPage: React.FC = () => {
           </select>
 
           <button
-            onClick={loadData}
+            onClick={() => loadData(true)}
             disabled={loading}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors shadow-2xs"
           >
@@ -352,7 +372,11 @@ export const PurchasesPage: React.FC = () => {
 
       {/* Purchases List Table */}
       <div className="bg-white border border-slate-200/80 rounded-xl overflow-hidden shadow-xs">
-        {purchases.length === 0 ? (
+        {loading && purchases.length === 0 ? (
+          <div className="p-4">
+            <TableSkeleton rows={5} />
+          </div>
+        ) : purchases.length === 0 ? (
           <EmptyState
             icon={Truck}
             title="No tanker bills found"

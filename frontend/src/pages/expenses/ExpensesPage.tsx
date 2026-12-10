@@ -9,13 +9,14 @@ import {
   IndianRupee,
   Clock
 } from 'lucide-react';
-import { api } from '../../api/client.js';
+import { api, isAbortError } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.js';
 import { Expense, ExpenseCategory } from '../../types/index.js';
 import { Badge } from '../../components/common/Badge.js';
 import { Modal } from '../../components/common/Modal.js';
 import { EmptyState } from '../../components/common/EmptyState.js';
 import { ResponsiveTable } from '../../components/common/ResponsiveTable.js';
+import { TableSkeleton } from '../../components/common/Skeleton.js';
 
 export const ExpensesPage: React.FC = () => {
   const { user } = useAuth();
@@ -32,21 +33,24 @@ export const ExpensesPage: React.FC = () => {
   const [remarks, setRemarks] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const fetchExpenses = async () => {
+  const fetchExpenses = async (force = false, signal?: AbortSignal) => {
     setLoading(true);
     setError(null);
     try {
-      const data = await api.get<Expense[]>('/expenses');
-      setExpenses(data);
+      const data = await api.get<Expense[]>('/expenses', { force, signal });
+      if (!signal?.aborted) setExpenses(data);
     } catch (err: any) {
+      if (isAbortError(err)) return;
       setError(err.message || 'Failed to load expenses.');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchExpenses();
+    const controller = new AbortController();
+    fetchExpenses(false, controller.signal);
+    return () => controller.abort();
   }, []);
 
   const handleSaveExpense = async (e: React.FormEvent) => {
@@ -80,22 +84,23 @@ export const ExpensesPage: React.FC = () => {
     }
   };
 
-  if (loading) {
+  const totalApproved = React.useMemo(
+    () => expenses.filter((e) => e.status === 'APPROVED').reduce((sum, e) => sum + Number(e.amount), 0),
+    [expenses]
+  );
+
+  const totalPending = React.useMemo(
+    () => expenses.filter((e) => e.status === 'PENDING_APPROVAL').reduce((sum, e) => sum + Number(e.amount), 0),
+    [expenses]
+  );
+
+  if (loading && expenses.length === 0) {
     return (
-      <div className="flex items-center justify-center h-64 text-slate-400 gap-2">
-        <RefreshCw className="w-5 h-5 animate-spin text-sky-600" />
-        <span className="text-xs font-medium">Fetching expense vouchers...</span>
+      <div className="space-y-4">
+        <TableSkeleton rows={5} />
       </div>
     );
   }
-
-  const totalApproved = expenses
-    .filter((e) => e.status === 'APPROVED')
-    .reduce((sum, e) => sum + Number(e.amount), 0);
-
-  const totalPending = expenses
-    .filter((e) => e.status === 'PENDING_APPROVAL')
-    .reduce((sum, e) => sum + Number(e.amount), 0);
 
   return (
     <div className="space-y-6">
@@ -110,7 +115,7 @@ export const ExpensesPage: React.FC = () => {
 
         <div className="flex items-center gap-3">
           <button
-            onClick={fetchExpenses}
+            onClick={() => fetchExpenses(true)}
             className="p-2 min-h-[42px] min-w-[42px] flex items-center justify-center text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 shadow-xs"
             title="Refresh"
           >

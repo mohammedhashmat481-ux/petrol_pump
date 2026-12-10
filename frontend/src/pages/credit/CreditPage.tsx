@@ -9,12 +9,13 @@ import {
   FileText,
   DollarSign
 } from 'lucide-react';
-import { api } from '../../api/client.js';
+import { api, isAbortError } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.js';
 import { CreditCustomer, CustomerLedgerEntry, PaymentMode } from '../../types/index.js';
 import { Badge } from '../../components/common/Badge.js';
 import { Modal } from '../../components/common/Modal.js';
 import { EmptyState } from '../../components/common/EmptyState.js';
+import { CardSkeleton } from '../../components/common/Skeleton.js';
 
 export const CreditPage: React.FC = () => {
   const { user } = useAuth();
@@ -52,21 +53,24 @@ export const CreditPage: React.FC = () => {
 
   const [submitting, setSubmitting] = useState(false);
 
-  const fetchCustomers = async () => {
+  const fetchCustomers = async (force = false, signal?: AbortSignal) => {
     setLoading(true);
     setError(null);
     try {
-      const data = await api.get<CreditCustomer[]>('/credit/customers');
-      setCustomers(data);
+      const data = await api.get<CreditCustomer[]>('/credit/customers', { force, signal });
+      if (!signal?.aborted) setCustomers(data);
     } catch (err: any) {
+      if (isAbortError(err)) return;
       setError(err.message || 'Failed to load credit customer accounts.');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchCustomers();
+    const controller = new AbortController();
+    fetchCustomers(false, controller.signal);
+    return () => controller.abort();
   }, []);
 
   const openCustomerModal = () => {
@@ -155,11 +159,10 @@ export const CreditPage: React.FC = () => {
     }
   };
 
-  if (loading) {
+  if (loading && customers.length === 0) {
     return (
-      <div className="flex items-center justify-center h-64 text-slate-400 gap-2">
-        <RefreshCw className="w-5 h-5 animate-spin text-sky-600" />
-        <span className="text-xs font-medium">Fetching B2B fleet credit accounts...</span>
+      <div className="space-y-4">
+        <CardSkeleton count={4} />
       </div>
     );
   }
@@ -179,7 +182,7 @@ export const CreditPage: React.FC = () => {
 
         <div className="flex items-center gap-3">
           <button
-            onClick={fetchCustomers}
+            onClick={() => fetchCustomers(true)}
             className="p-2 min-h-[42px] min-w-[42px] flex items-center justify-center text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 shadow-xs"
             title="Refresh"
           >

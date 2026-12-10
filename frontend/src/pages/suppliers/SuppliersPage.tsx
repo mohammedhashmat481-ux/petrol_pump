@@ -11,11 +11,12 @@ import {
   Edit2,
   Trash2
 } from 'lucide-react';
-import { api } from '../../api/client.js';
+import { api, isAbortError } from '../../api/client.js';
 import { Supplier } from '../../types/index.js';
 import { Badge } from '../../components/common/Badge.js';
 import { Modal } from '../../components/common/Modal.js';
 import { EmptyState } from '../../components/common/EmptyState.js';
+import { CardSkeleton } from '../../components/common/Skeleton.js';
 
 export const SuppliersPage: React.FC = () => {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
@@ -34,21 +35,24 @@ export const SuppliersPage: React.FC = () => {
   const [address, setAddress] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const loadSuppliers = async () => {
+  const loadSuppliers = async (force = false, signal?: AbortSignal) => {
     try {
       setLoading(true);
       setError(null);
-      const data = await api.get<Supplier[]>('/suppliers');
-      setSuppliers(data || []);
+      const data = await api.get<Supplier[]>('/suppliers', { force, signal });
+      if (!signal?.aborted) setSuppliers(data || []);
     } catch (err: any) {
+      if (isAbortError(err)) return;
       setError(err.message || 'Failed to load suppliers');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadSuppliers();
+    const controller = new AbortController();
+    loadSuppliers(false, controller.signal);
+    return () => controller.abort();
   }, []);
 
   const openCreateModal = () => {
@@ -132,7 +136,7 @@ export const SuppliersPage: React.FC = () => {
 
         <div className="flex items-center gap-2.5">
           <button
-            onClick={loadSuppliers}
+            onClick={() => loadSuppliers(true)}
             disabled={loading}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors shadow-2xs"
           >
@@ -158,7 +162,9 @@ export const SuppliersPage: React.FC = () => {
       )}
 
       {/* Grid of Supplier Cards */}
-      {suppliers.length === 0 ? (
+      {loading && suppliers.length === 0 ? (
+        <CardSkeleton count={3} />
+      ) : suppliers.length === 0 ? (
         <EmptyState
           icon={Building2}
           title="No suppliers registered"

@@ -176,7 +176,9 @@ router.get('/nozzles/all', async (_req: Request, res: Response, next: NextFuncti
       include: {
         dispenser: true,
         fuelType: true,
-        tank: true
+        tank: {
+          select: { id: true, identifier: true, name: true, currentStockLiters: true, capacityLiters: true }
+        }
       },
       orderBy: [{ dispenser: { machineNumber: 'asc' } }, { nozzleNumber: 'asc' }]
     });

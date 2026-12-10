@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   Fuel,
   CheckCircle2,
@@ -18,7 +18,7 @@ import {
   Wrench,
   SlidersHorizontal
 } from 'lucide-react';
-import { api } from '../../api/client.js';
+import { api, isAbortError } from '../../api/client.js';
 import {
   WorkerShiftContext,
   ShiftPaymentTransaction,
@@ -32,6 +32,7 @@ import {
 import { Badge } from '../../components/common/Badge.js';
 import { Modal } from '../../components/common/Modal.js';
 import { EmptyState } from '../../components/common/EmptyState.js';
+import { CardSkeleton } from '../../components/common/Skeleton.js';
 import { CashDenominationTable } from '../../components/sales/CashDenominationTable.js';
 
 export const DailySalesPage: React.FC = () => {
@@ -87,12 +88,14 @@ export const DailySalesPage: React.FC = () => {
 
   const [submitting, setSubmitting] = useState(false);
   const [successToast, setSuccessToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
-  const fetchWorkerContext = async () => {
+  const fetchWorkerContext = useCallback(async (force = false, signal?: AbortSignal) => {
     setLoading(true);
     setError(null);
     try {
-      const data = await api.get<WorkerShiftContext>('/shifts/worker-context');
+      const data = await api.get<WorkerShiftContext>('/shifts/worker-context', { force, signal });
+      if (signal?.aborted) return;
       setContext(data);
 
       // Initialize meter inputs
@@ -115,9 +118,10 @@ export const DailySalesPage: React.FC = () => {
       if (data.shiftSession?.id) {
         try {
           const recon = await api.get<ShiftCashReconciliation>(
-            `/shifts/${data.shiftSession.id}/cash-reconciliation`
+            `/shifts/${data.shiftSession.id}/cash-reconciliation`,
+            { force, signal }
           );
-          if (recon) {
+          if (!signal?.aborted && recon) {
             setCashRecon(recon);
             setActualCashInHand(String(recon.actualPhysicalCash || 0));
             setWorkerRemarks(recon.workerRemarks || '');
@@ -128,16 +132,19 @@ export const DailySalesPage: React.FC = () => {
               setDenominationItems(recon.denominations);
             }
           }
-        } catch (_) {}
+        } catch (reconErr) {
+          if (isAbortError(reconErr)) throw reconErr;
+        }
       }
     } catch (err: any) {
+      if (isAbortError(err)) return;
       setError(err.message || 'Failed to load worker shift session.');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
-  };
+  }, []);
 
-  const fetchHandoverLogs = async () => {
+  const fetchHandoverLogs = useCallback(async () => {
     setLoadingHandoverLogs(true);
     try {
       const data = await api.get<ShiftHandoverLog[]>('/shifts/handover/logs');
@@ -148,30 +155,54 @@ export const DailySalesPage: React.FC = () => {
     } finally {
       setLoadingHandoverLogs(false);
     }
-  };
+  }, []);
 
-  const fetchCreditCustomers = async () => {
+  const fetchCreditCustomers = useCallback(async () => {
     try {
       const data = await api.get<CreditCustomer[]>('/credit/customers');
       setCreditCustomers(data);
       if (data.length > 0) {
-        setSelectedCustomerId(data[0].id);
+        setSelectedCustomerId((prev) => prev || data[0].id);
         if (data[0].vehicles && data[0].vehicles.length > 0) {
-          setSelectedVehicleId(data[0].vehicles[0].id);
+          setSelectedVehicleId((prev) => prev || data[0].vehicles![0].id);
         }
       }
     } catch (_) {}
-  };
-
-  useEffect(() => {
-    fetchWorkerContext();
-    fetchCreditCustomers();
   }, []);
 
-  const showToast = (msg: string) => {
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchWorkerContext(false, controller.signal);
+    return () => {
+      controller.abort();
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    };
+  }, [fetchWorkerContext]);
+
+  const showToast = useCallback((msg: string) => {
     setSuccessToast(msg);
-    setTimeout(() => setSuccessToast(null), 4000);
-  };
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setSuccessToast(null), 4000);
+  }, []);
+
+  const handleDenominationChange = useCallback(
+    (data: {
+      denominations: DenominationCountItem[];
+      actualPhysicalCash: number;
+      openingFloat: number;
+      cashRefunds: number;
+      cashDrops: number;
+      workerRemarks: string;
+    }) => {
+      setActualCashInHand(data.actualPhysicalCash.toString());
+      setDenominationItems(data.denominations);
+      setOpeningFloat(data.openingFloat);
+      setCashRefunds(data.cashRefunds);
+      setCashDrops(data.cashDrops);
+      setWorkerRemarks(data.workerRemarks);
+    },
+    []
+  );
 
   // 1. Confirm Opening Readings with Automatic Handover Rules
   const handleConfirmOpenings = async (e: React.FormEvent) => {
@@ -369,11 +400,10 @@ export const DailySalesPage: React.FC = () => {
     }
   };
 
-  if (loading) {
+  if (loading && !context) {
     return (
-      <div className="flex items-center justify-center h-64 text-slate-400 gap-2">
-        <RefreshCw className="w-5 h-5 animate-spin text-sky-600" />
-        <span className="text-xs font-medium">Loading worker shift console...</span>
+      <div className="space-y-4 max-w-6xl">
+        <CardSkeleton count={4} />
       </div>
     );
   }
@@ -385,7 +415,7 @@ export const DailySalesPage: React.FC = () => {
         title="Unable to Access Shift Console"
         description={error || 'No active shift session is available for your employee profile.'}
         actionText="Retry Loading"
-        onAction={fetchWorkerContext}
+        onAction={() => fetchWorkerContext(true)}
       />
     );
   }
@@ -501,7 +531,7 @@ export const DailySalesPage: React.FC = () => {
             <span>Past Shift Logs</span>
           </button>
           <button
-            onClick={fetchWorkerContext}
+            onClick={() => fetchWorkerContext(true)}
             className="p-2 text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 shadow-xs"
             title="Refresh"
           >
@@ -1048,7 +1078,10 @@ export const DailySalesPage: React.FC = () => {
                   {isStarted && (
                     <button
                       type="button"
-                      onClick={() => setCreditModalOpen(true)}
+                      onClick={() => {
+                        if (creditCustomers.length === 0) fetchCreditCustomers();
+                        setCreditModalOpen(true);
+                      }}
                       className="px-2.5 py-1.5 text-xs font-semibold text-amber-700 bg-amber-50 hover:bg-amber-100 rounded-lg border border-amber-200 flex items-center gap-1"
                     >
                       <Plus className="w-3.5 h-3.5" />
@@ -1166,15 +1199,8 @@ export const DailySalesPage: React.FC = () => {
                 readOnly={!isStarted}
                 initialReconciliation={cashRecon || session.cashReconciliation}
                 userRole={context.employee.role}
-                onChange={(data) => {
-                  setActualCashInHand(data.actualPhysicalCash.toString());
-                  setDenominationItems(data.denominations);
-                  setOpeningFloat(data.openingFloat);
-                  setCashRefunds(data.cashRefunds);
-                  setCashDrops(data.cashDrops);
-                  setWorkerRemarks(data.workerRemarks);
-                }}
-                onVerified={fetchWorkerContext}
+                onChange={handleDenominationChange}
+                onVerified={() => fetchWorkerContext(true)}
               />
             </div>
 

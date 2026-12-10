@@ -6,7 +6,7 @@ import { prisma } from '../../core/prisma.js';
 import { config } from '../../config/index.js';
 import { sendSuccess } from '../../core/response.js';
 import { UnauthorizedError, NotFoundError } from '../../core/errors.js';
-import { authMiddleware } from '../../middlewares/auth.middleware.js';
+import { authMiddleware, invalidateAuthUserCache } from '../../middlewares/auth.middleware.js';
 import { validate } from '../../middlewares/validate.middleware.js';
 
 const router = Router();
@@ -89,25 +89,11 @@ router.get(
   authMiddleware,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const user = await prisma.user.findUnique({
-        where: { id: req.user!.id },
-        select: {
-          id: true,
-          email: true,
-          phone: true,
-          fullName: true,
-          role: true,
-          designation: true,
-          status: true,
-          createdAt: true
-        }
-      });
-
-      if (!user) {
+      if (!req.user) {
         throw new NotFoundError('User profile not found');
       }
 
-      return sendSuccess(res, user, 'Profile retrieved');
+      return sendSuccess(res, req.user, 'Profile retrieved');
     } catch (error) {
       next(error);
     }
@@ -143,6 +129,7 @@ router.post(
         data: { passwordHash: newHash }
       });
 
+      invalidateAuthUserCache(user.id);
       return sendSuccess(res, null, 'Password updated successfully');
     } catch (error) {
       next(error);
