@@ -123,10 +123,10 @@ export const SuppliersPage: React.FC = () => {
         <div>
           <h1 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
             <Building2 className="w-6 h-6 text-sky-600" />
-            Suppliers & Oil Marketing Companies (OMCs)
+            Fuel Suppliers
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Registered petroleum vendors, supply terminals, contracts and decantation accounts
+            Manage BPCL, IOCL, HPCL and other fuel suppliers
           </p>
         </div>
 

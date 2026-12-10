@@ -153,9 +153,9 @@ export const TanksPage: React.FC = () => {
       {/* HEADER */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
         <div>
-          <h1 className="text-xl font-bold text-slate-800">Underground Fuel Storage Tanks</h1>
+          <h1 className="text-xl font-bold text-slate-800">Underground Fuel Tanks</h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Dynamic fuel tanks configuration, minimum deadstock alarms, and DIP calibration interpolation
+            Manage petrol & diesel tanks, low-fuel alerts, and DIP stick chart
           </p>
         </div>
 

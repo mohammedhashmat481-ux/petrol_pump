@@ -303,10 +303,10 @@ export const PurchasesPage: React.FC = () => {
         <div>
           <h1 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
             <Truck className="w-6 h-6 text-sky-600" />
-            Purchases & Fuel Decantation
+            Tanker Fuel Bills
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            OMC tanker receipts, multi-compartment decantation, density audits, and stock updates
+            Record fuel tanker deliveries, check DIP & density, and add fuel to tanks
           </p>
         </div>
 
@@ -338,7 +338,7 @@ export const PurchasesPage: React.FC = () => {
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-lg transition-colors shadow-xs"
           >
             <Plus className="w-3.5 h-3.5" />
-            Record Decantation
+            Add Tanker Bill
           </button>
         </div>
       </div>
@@ -355,9 +355,9 @@ export const PurchasesPage: React.FC = () => {
         {purchases.length === 0 ? (
           <EmptyState
             icon={Truck}
-            title="No purchase orders found"
-            description="Record a fuel tanker decantation when OMC supplies arrive at the station."
-            actionText="Record Decantation"
+            title="No tanker bills found"
+            description="Record a tanker bill when fuel arrives at the pump."
+            actionText="Add Tanker Bill"
             onAction={openCreateModal}
           />
         ) : (
@@ -366,7 +366,7 @@ export const PurchasesPage: React.FC = () => {
               <thead className="bg-slate-50/75 border-b border-slate-100 text-slate-500 font-semibold uppercase text-[10px] tracking-wider">
                 <tr>
                   <th className="py-3 px-4">Date / Invoice</th>
-                  <th className="py-3 px-4">Supplier (OMC)</th>
+                  <th className="py-3 px-4">Supplier</th>
                   <th className="py-3 px-4">Tanker / Driver</th>
                   <th className="py-3 px-4 text-right">Invoice Qty</th>
                   <th className="py-3 px-4 text-right">Received Qty</th>

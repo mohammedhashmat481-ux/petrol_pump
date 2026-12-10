@@ -127,6 +127,8 @@ export const AppLayout: React.FC = () => {
   };
 
   type Role = 'OWNER' | 'MANAGER' | 'WORKER';
+  const isWorker = user?.role === 'WORKER';
+  const isManager = user?.role === 'MANAGER';
   const navItems: {
     label: string;
     path: string;
@@ -135,36 +137,44 @@ export const AppLayout: React.FC = () => {
     highlight?: boolean;
     count?: number;
   }[] = [
-    { label: 'Dashboard', path: '/', icon: LayoutDashboard, roles: ['OWNER', 'MANAGER', 'WORKER'] },
-    { label: 'Owner Summary', path: '/owner-summary', icon: Briefcase, roles: ['OWNER'], highlight: true },
-    { label: 'Daily Sales Console', path: '/daily-sales', icon: Gauge, roles: ['OWNER', 'MANAGER', 'WORKER'], highlight: true },
-    { label: 'Shift Verification', path: '/shift-sessions', icon: ClipboardCheck, roles: ['OWNER', 'MANAGER'] },
-    { label: 'Credit & Fleet Khata', path: '/credit', icon: Receipt, roles: ['OWNER', 'MANAGER', 'WORKER'] },
-    { label: 'Shift Expenses', path: '/expenses', icon: FileText, roles: ['OWNER', 'MANAGER', 'WORKER'] },
-    { label: 'Stock & DIP Audit', path: '/stock', icon: Layers, roles: ['OWNER', 'MANAGER'], highlight: true },
-    { label: 'Purchases / Decantation', path: '/purchases', icon: Truck, roles: ['OWNER', 'MANAGER'] },
-    { label: 'OMC Suppliers', path: '/suppliers', icon: Building2, roles: ['OWNER', 'MANAGER'] },
-    { label: 'Discrepancy Radar', path: '/discrepancies', icon: ShieldAlert, roles: ['OWNER', 'MANAGER'], highlight: true, count: discrepancyStats?.totalOpen },
-    { label: 'Staff Attendance', path: '/attendance', icon: UserCheck, roles: ['OWNER', 'MANAGER', 'WORKER'], highlight: true },
-    { label: 'Reports & Analytics', path: '/reports', icon: BarChart3, roles: ['OWNER', 'MANAGER'], highlight: true },
-    { label: 'Audit History', path: '/history', icon: History, roles: ['OWNER', 'MANAGER'] },
-    { label: 'Machines & Nozzles', path: '/dispensers', icon: Fuel, roles: ['OWNER'] },
-    { label: 'Fuel Tanks', path: '/tanks', icon: Database, roles: ['OWNER'] },
-    { label: 'Fuel Pricing', path: '/pricing', icon: IndianRupee, roles: ['OWNER', 'MANAGER'] },
-    { label: 'Shifts & Timing', path: '/shifts', icon: Clock, roles: ['OWNER'] },
-    { label: 'Staff & Roles', path: '/employees', icon: Users, roles: ['OWNER', 'MANAGER'] },
-    { label: 'Station Settings', path: '/settings', icon: Settings, roles: ['OWNER'] }
+    { label: 'Home', path: '/', icon: LayoutDashboard, roles: ['OWNER', 'MANAGER', 'WORKER'] },
+    { label: "Today's Business", path: '/owner-summary', icon: Briefcase, roles: ['OWNER'], highlight: true },
+    { label: 'Meter & Sales', path: '/daily-sales', icon: Gauge, roles: ['WORKER'], highlight: true },
+    { label: 'Shifts & Sales', path: '/shift-sessions', icon: ClipboardCheck, roles: ['OWNER', 'MANAGER'], highlight: isManager },
+    { label: 'Credit (Udhaar)', path: '/credit', icon: Receipt, roles: ['OWNER', 'MANAGER', 'WORKER'] },
+    { label: 'Expenses', path: '/expenses', icon: FileText, roles: ['OWNER', 'MANAGER', 'WORKER'] },
+    { label: 'Stock & Tankers', path: '/stock', icon: Layers, roles: ['OWNER', 'MANAGER'] },
+    { label: isWorker ? 'Attendance' : 'Staff & Attendance', path: '/attendance', icon: UserCheck, roles: ['OWNER', 'MANAGER', 'WORKER'], highlight: isWorker },
+    { label: 'Alerts', path: '/discrepancies', icon: ShieldAlert, roles: ['OWNER', 'MANAGER'], highlight: true, count: discrepancyStats?.totalOpen },
+    { label: 'Reports & History', path: '/reports', icon: BarChart3, roles: ['OWNER', 'MANAGER'] },
+    { label: 'Pump Setup', path: '/settings', icon: Settings, roles: ['OWNER'] }
   ];
 
   const visibleNavItems = navItems.filter((item) => user?.role && item.roles.includes(user.role));
 
-  const mobileQuickTabs = [
-    { label: 'Home', path: '/', icon: LayoutDashboard },
-    { label: 'Sales', path: '/daily-sales', icon: Gauge },
-    { label: 'Credit', path: '/credit', icon: Receipt },
-    { label: 'Expenses', path: '/expenses', icon: FileText },
-    { label: 'Attendance', path: '/attendance', icon: UserCheck }
-  ];
+  const mobileQuickTabs = isWorker
+    ? [
+        { label: 'Home', path: '/', icon: LayoutDashboard },
+        { label: 'Meter', path: '/daily-sales', icon: Gauge },
+        { label: 'Udhaar', path: '/credit', icon: Receipt },
+        { label: 'Expense', path: '/expenses', icon: FileText },
+        { label: 'Attendance', path: '/attendance', icon: UserCheck }
+      ]
+    : isManager
+    ? [
+        { label: 'Home', path: '/', icon: LayoutDashboard },
+        { label: 'Shifts', path: '/shift-sessions', icon: ClipboardCheck },
+        { label: 'Stock', path: '/stock', icon: Layers },
+        { label: 'Alerts', path: '/discrepancies', icon: ShieldAlert },
+        { label: 'Reports', path: '/reports', icon: BarChart3 }
+      ]
+    : [
+        { label: 'Home', path: '/', icon: LayoutDashboard },
+        { label: 'Business', path: '/owner-summary', icon: Briefcase },
+        { label: 'Shifts', path: '/shift-sessions', icon: ClipboardCheck },
+        { label: 'Stock', path: '/stock', icon: Layers },
+        { label: 'Setup', path: '/settings', icon: Settings }
+      ];
 
   const petrol = stats?.fuels.find((f) => f.code === 'MS');
   const diesel = stats?.fuels.find((f) => f.code === 'HSD');
@@ -173,7 +183,7 @@ export const AppLayout: React.FC = () => {
     <div className="flex flex-col h-full justify-between bg-white">
       <div className="overflow-y-auto scroll-touch flex-1">
         {/* Station Branding */}
-        <div className="p-4 border-b border-[#E3E8EF] flex items-center justify-between gap-2">
+        <div className={`${isDrawer ? 'p-4' : 'p-3'} border-b border-[#E3E8EF] flex items-center justify-between gap-2`}>
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-[#193653] flex items-center justify-center text-white shadow-sm shrink-0">
               <Fuel className="w-5 h-5" />
@@ -218,8 +228,8 @@ export const AppLayout: React.FC = () => {
 
         {/* Quick Rates Ticker */}
         {(!sidebarCollapsed || isDrawer) && (
-          <div className="mx-3 mt-3 p-3 bg-[#F5F7FA] rounded-xl border border-[#E3E8EF]">
-            <div className="text-[11px] font-semibold text-[#718096] uppercase tracking-wider mb-2 flex items-center justify-between">
+          <div className={`mx-3 ${isDrawer ? 'mt-3 p-3' : 'mt-2 p-2.5'} bg-[#F5F7FA] rounded-xl border border-[#E3E8EF]`}>
+            <div className="text-[11px] font-semibold text-[#718096] uppercase tracking-wider mb-1.5 flex items-center justify-between">
               <span>Live Fuel Rates</span>
               <span className="text-[10px] text-[#16865B] flex items-center gap-1 font-semibold">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#16865B] animate-pulse" /> IST
@@ -250,7 +260,7 @@ export const AppLayout: React.FC = () => {
 
         {/* Active Shift Indicator */}
         {(!sidebarCollapsed || isDrawer) && (
-          <div className="mx-3 mt-2.5 px-3 py-2 bg-[#eef3f8] rounded-lg border border-[#d5e1ed] flex items-center justify-between gap-2">
+          <div className={`mx-3 mt-2 px-3 ${isDrawer ? 'py-2' : 'py-1.5'} bg-[#eef3f8] rounded-lg border border-[#d5e1ed] flex items-center justify-between gap-2`}>
             <div className="flex items-center gap-2 min-w-0">
               <Activity className="w-3.5 h-3.5 text-[#315B80] shrink-0" />
               <div className="text-xs truncate">
@@ -267,7 +277,7 @@ export const AppLayout: React.FC = () => {
         )}
 
         {/* Navigation Links */}
-        <nav className="mt-3 px-2 pb-4 space-y-1" aria-label="Main navigation">
+        <nav className={`mt-2 px-2 pb-2 ${isDrawer ? 'space-y-1' : 'space-y-0.5'}`} aria-label="Main navigation">
           {visibleNavItems.map((item) => (
             <NavLink
               key={item.path}
@@ -277,7 +287,7 @@ export const AppLayout: React.FC = () => {
               className={({ isActive }) =>
                 `flex items-center ${
                   sidebarCollapsed && !isDrawer ? 'justify-center px-2' : 'justify-between px-3'
-                } py-2.5 min-h-[44px] rounded-lg text-xs font-medium transition-colors ${
+                } ${isDrawer ? 'py-2.5 min-h-[44px]' : 'py-2 min-h-[40px]'} rounded-lg text-xs font-medium transition-colors ${
                   isActive
                     ? 'bg-[#193653] text-white shadow-xs'
                     : item.highlight
@@ -412,27 +422,39 @@ export const AppLayout: React.FC = () => {
             </div>
 
             {/* Desktop station metadata */}
-            <div className="hidden lg:flex items-center gap-2 text-xs">
-              <span className="font-medium text-[#718096]">Location:</span>
-              <span className="font-semibold text-[#243447]">
-                {stats?.station?.city || 'Kolkata'}, {stats?.station?.state || 'West Bengal'}
-              </span>
-              <span className="text-[#E3E8EF]">|</span>
-              <span className="text-[#718096]">GSTIN:</span>
-              <span className="font-mono font-medium text-[#243447]">
-                {stats?.station?.gstin || '19AAACB1234F1Z8'}
-              </span>
-            </div>
+            {isWorker ? (
+              <div className="hidden lg:flex items-center gap-2 text-xs">
+                <span className="font-semibold text-[#193653]">
+                  {stats?.station?.pumpName || 'Petrol Pump'}
+                </span>
+                <span className="text-[#E3E8EF]">|</span>
+                <span className="text-[#718096]">
+                  Shift: <strong className="text-[#243447]">{stats?.shifts.currentActiveShift?.name || 'Active'}</strong>
+                </span>
+              </div>
+            ) : (
+              <div className="hidden lg:flex items-center gap-2 text-xs">
+                <span className="font-medium text-[#718096]">Location:</span>
+                <span className="font-semibold text-[#243447]">
+                  {stats?.station?.city || 'Kolkata'}, {stats?.station?.state || 'West Bengal'}
+                </span>
+                <span className="text-[#E3E8EF]">|</span>
+                <span className="text-[#718096]">GSTIN:</span>
+                <span className="font-mono font-medium text-[#243447]">
+                  {stats?.station?.gstin || '19AAACB1234F1Z8'}
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             {/* Compact live fuel prices on mobile/tablet */}
             <div className="hidden sm:flex lg:hidden items-center gap-1.5 text-[11px] font-semibold">
               <span className="px-2 py-1 rounded-md bg-emerald-50 text-[#16865B] border border-emerald-200/70">
-                MS ₹{petrol ? petrol.price.toFixed(2) : '--'}
+                Petrol ₹{petrol ? petrol.price.toFixed(2) : '--'}
               </span>
               <span className="px-2 py-1 rounded-md bg-amber-50 text-[#C18428] border border-amber-200/70">
-                HSD ₹{diesel ? diesel.price.toFixed(2) : '--'}
+                Diesel ₹{diesel ? diesel.price.toFixed(2) : '--'}
               </span>
             </div>
 
@@ -458,7 +480,7 @@ export const AppLayout: React.FC = () => {
         {!isOnline && (
           <div className="bg-[#D97706] text-white px-4 py-2 text-xs font-medium flex items-center justify-center gap-2 shrink-0">
             <WifiOff className="w-3.5 h-3.5 shrink-0" />
-            <span>You are currently offline. Worker form drafts are saved locally and will sync when reconnected.</span>
+            <span>No internet connection. Your work is saved on this phone until internet comes back.</span>
           </div>
         )}
 

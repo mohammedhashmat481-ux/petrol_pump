@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import {
   Clock,
   CheckCircle,
@@ -8,7 +8,9 @@ import {
   AlertCircle,
   IndianRupee,
   Lock,
-  FileCheck
+  FileCheck,
+  Gauge,
+  ClipboardCheck
 } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { ShiftSession } from '../../types/index.js';
@@ -17,8 +19,35 @@ import { Modal } from '../../components/common/Modal.js';
 import { EmptyState } from '../../components/common/EmptyState.js';
 import { CashDenominationTable } from '../../components/sales/CashDenominationTable.js';
 import { ResponsiveTable } from '../../components/common/ResponsiveTable.js';
+import { CardSkeleton } from '../../components/common/Skeleton.js';
+
+const DailySalesPage = lazy(() =>
+  import('../sales/DailySalesPage.js').then((m) => ({ default: m.DailySalesPage }))
+);
+
+function getShiftStatusLabel(status: string): string {
+  switch (status) {
+    case 'SCHEDULED':
+      return 'Not Started';
+    case 'STARTED':
+      return 'Shift Open';
+    case 'SUBMITTED':
+      return 'Waiting Check';
+    case 'UNDER_VERIFICATION':
+      return 'Checking';
+    case 'APPROVED':
+      return 'Approved';
+    case 'CLOSED':
+      return 'Closed';
+    case 'REJECTED':
+      return 'Needs Fix';
+    default:
+      return status;
+  }
+}
 
 export const ShiftSessionsPage: React.FC = () => {
+  const [pageTab, setPageTab] = useState<'verify' | 'entry'>('verify');
   const [sessions, setSessions] = useState<ShiftSession[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -131,23 +160,62 @@ export const ShiftSessionsPage: React.FC = () => {
   }
 
   return (
-    <div className="space-y-6">
-      {/* HEADER */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
-        <div>
-          <h1 className="text-xl font-bold text-slate-800">Shift Verification & Lifecycle Management</h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Audit forecourt shift submissions, review nozzle meter variances, approve settlements, and lock daily records
-          </p>
+    <div className="space-y-5">
+      {/* HEADER + COMBINED TABS */}
+      <div className="bg-white rounded-2xl border border-[#E3E8EF] p-4 sm:p-5 shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-bold text-[#243447]">Shifts & Sales</h1>
+            <p className="text-xs text-[#718096] mt-0.5">
+              Check worker shift cash & meters, or enter today’s pump meter readings
+            </p>
+          </div>
+
+          {pageTab === 'verify' && (
+            <button
+              onClick={fetchSessions}
+              className="p-2 min-h-[40px] min-w-[40px] flex items-center justify-center text-[#718096] bg-white border border-[#E3E8EF] rounded-lg hover:bg-slate-50 shadow-xs self-start"
+              title="Refresh"
+            >
+              <RefreshCw className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
-        <button
-          onClick={fetchSessions}
-          className="p-2 text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 shadow-xs self-start"
-        >
-          <RefreshCw className="w-4 h-4 text-slate-400" />
-        </button>
+        <div className="grid grid-cols-2 sm:inline-flex gap-2 pt-3 border-t border-[#E3E8EF]">
+          <button
+            type="button"
+            onClick={() => setPageTab('verify')}
+            className={`flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] rounded-xl text-xs font-bold transition-colors ${
+              pageTab === 'verify'
+                ? 'bg-[#193653] text-white shadow-xs'
+                : 'bg-[#F5F7FA] text-[#718096] hover:text-[#243447]'
+            }`}
+          >
+            <ClipboardCheck className="w-4 h-4 shrink-0" />
+            <span>Check Worker Shifts</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setPageTab('entry')}
+            className={`flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] rounded-xl text-xs font-bold transition-colors ${
+              pageTab === 'entry'
+                ? 'bg-[#193653] text-white shadow-xs'
+                : 'bg-[#F5F7FA] text-[#718096] hover:text-[#243447]'
+            }`}
+          >
+            <Gauge className="w-4 h-4 shrink-0" />
+            <span>Enter Shift Meter</span>
+          </button>
+        </div>
       </div>
+
+      {pageTab === 'entry' ? (
+        <Suspense fallback={<CardSkeleton count={2} />}>
+          <DailySalesPage />
+        </Suspense>
+      ) : (
+        <>
 
       {error && (
         <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl flex items-center gap-2 text-xs text-rose-700">
@@ -160,8 +228,8 @@ export const ShiftSessionsPage: React.FC = () => {
       {sessions.length === 0 ? (
         <EmptyState
           icon={Clock}
-          title="No Shift Sessions Recorded"
-          description="Shift sessions will appear here as soon as workers start or submit forecourt operations."
+          title="No Shifts Found"
+          description="Worker shifts will show here once started or sent for checking."
         />
       ) : (
         <ResponsiveTable
@@ -170,7 +238,7 @@ export const ShiftSessionsPage: React.FC = () => {
           columns={[
             {
               key: 'date',
-              header: 'Shift Date',
+              header: 'Date',
               render: (s) => (
                 <span className="font-mono text-xs text-[#718096]">
                   {new Date(s.shiftDate).toLocaleDateString('en-IN', {
@@ -184,12 +252,12 @@ export const ShiftSessionsPage: React.FC = () => {
             },
             {
               key: 'shift',
-              header: 'Shift Name',
+              header: 'Shift',
               render: (s) => <span className="font-semibold text-[#243447]">{s.shiftMaster?.name}</span>
             },
             {
               key: 'operator',
-              header: 'Operator',
+              header: 'Worker',
               hideOnTablet: true,
               render: (s) => <span className="text-[#718096]">{s.openedBy?.fullName}</span>
             },
@@ -210,13 +278,13 @@ export const ShiftSessionsPage: React.FC = () => {
                       : 'warning'
                   }
                 >
-                  {s.status}
+                  {getShiftStatusLabel(s.status)}
                 </Badge>
               )
             },
             {
               key: 'revenue',
-              header: 'Gross Revenue',
+              header: 'Total Sale',
               render: (s) => (
                 <span className="font-mono font-bold text-[#243447]">
                   ₹{Number(s.settlement?.grossRevenue || 0).toFixed(2)}
@@ -225,7 +293,7 @@ export const ShiftSessionsPage: React.FC = () => {
             },
             {
               key: 'variance',
-              header: 'Cash Variance',
+              header: 'Cash Diff',
               render: (s) =>
                 s.settlement ? (
                   <span
@@ -238,7 +306,7 @@ export const ShiftSessionsPage: React.FC = () => {
                       : `₹${Number(s.settlement.varianceAmount).toFixed(2)}`}
                   </span>
                 ) : (
-                  <span className="text-[#718096]">Pending</span>
+                  <span className="text-[#718096]">Waiting</span>
                 )
             },
             {
@@ -252,7 +320,7 @@ export const ShiftSessionsPage: React.FC = () => {
                   className="px-3 py-1.5 text-xs font-semibold text-[#193653] bg-[#eef3f8] hover:bg-[#d5e1ed] rounded-lg border border-[#d5e1ed] inline-flex items-center gap-1"
                 >
                   <Eye className="w-3.5 h-3.5" />
-                  <span>Inspect & Settle</span>
+                  <span>Check Shift</span>
                 </button>
               )
             }
@@ -285,12 +353,12 @@ export const ShiftSessionsPage: React.FC = () => {
                       : 'warning'
                   }
                 >
-                  {s.status}
+                  {getShiftStatusLabel(s.status)}
                 </Badge>
               </div>
               <div className="flex items-center justify-between text-xs pt-2 border-t border-[#E3E8EF]">
                 <div>
-                  <span className="text-[#718096]">Revenue: </span>
+                  <span className="text-[#718096]">Sale: </span>
                   <strong className="font-mono text-[#243447]">
                     ₹{Number(s.settlement?.grossRevenue || 0).toFixed(2)}
                   </strong>
@@ -301,7 +369,7 @@ export const ShiftSessionsPage: React.FC = () => {
                   className="px-3 py-2 min-h-[40px] text-xs font-semibold text-[#193653] bg-[#eef3f8] hover:bg-[#d5e1ed] rounded-lg border border-[#d5e1ed] inline-flex items-center gap-1.5"
                 >
                   <Eye className="w-3.5 h-3.5" />
-                  <span>Inspect</span>
+                  <span>Check Shift</span>
                 </button>
               </div>
             </div>
@@ -313,32 +381,32 @@ export const ShiftSessionsPage: React.FC = () => {
       <Modal
         isOpen={!!selectedSession}
         onClose={() => setSelectedSession(null)}
-        title={`Audit Shift: ${selectedSession?.shiftMaster?.name}`}
-        subtitle={`Session Date: ${selectedSession?.shiftDate ? new Date(selectedSession.shiftDate).toLocaleDateString('en-IN') : ''} • Operator: ${selectedSession?.openedBy?.fullName}`}
+        title={`Check Shift: ${selectedSession?.shiftMaster?.name}`}
+        subtitle={`Date: ${selectedSession?.shiftDate ? new Date(selectedSession.shiftDate).toLocaleDateString('en-IN') : ''} • Worker: ${selectedSession?.openedBy?.fullName}`}
         maxWidth="2xl"
       >
         {selectedSession && (
           <div className="space-y-6">
             {/* Status & Lifecycle Timeline */}
-            <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
+            <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <span className="text-[10px] uppercase font-bold text-slate-400 block">
-                  Current Lifecycle Phase
+                  Shift Status
                 </span>
                 <span className="text-base font-extrabold text-slate-800">
-                  {selectedSession.status}
+                  {getShiftStatusLabel(selectedSession.status)}
                 </span>
               </div>
 
               {/* Action Buttons for Manager */}
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {selectedSession.status === 'SUBMITTED' && (
                   <button
                     onClick={() => handleVerify(selectedSession.id)}
                     disabled={submitting}
-                    className="px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-xs font-semibold"
+                    className="px-3 py-2 min-h-[40px] bg-[#315B80] hover:bg-[#193653] text-white rounded-lg text-xs font-semibold"
                   >
-                    Start Verification
+                    Mark as Checking
                   </button>
                 )}
 
@@ -348,14 +416,14 @@ export const ShiftSessionsPage: React.FC = () => {
                     <button
                       onClick={() => setRejectModalOpen(true)}
                       disabled={submitting}
-                      className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold"
+                      className="px-3 py-2 min-h-[40px] bg-rose-50 hover:bg-rose-100 text-[#DC4545] border border-rose-200 rounded-lg text-xs font-semibold"
                     >
-                      Reject with Remarks
+                      Send Back for Fix
                     </button>
                     <button
                       onClick={() => handleApprove(selectedSession.id)}
                       disabled={submitting}
-                      className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold"
+                      className="px-4 py-2 min-h-[40px] bg-[#16865B] hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold"
                     >
                       Approve Shift
                     </button>
@@ -366,17 +434,17 @@ export const ShiftSessionsPage: React.FC = () => {
                   <button
                     onClick={() => handleCloseAndLock(selectedSession.id)}
                     disabled={submitting}
-                    className="px-4 py-2 bg-slate-900 hover:bg-black text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-sm"
+                    className="px-4 py-2 min-h-[40px] bg-[#193653] hover:bg-black text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-sm"
                   >
                     <Lock className="w-3.5 h-3.5" />
-                    <span>Lock & Close Official Shift</span>
+                    <span>Close & Lock Shift</span>
                   </button>
                 )}
 
                 {selectedSession.status === 'CLOSED' && (
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 bg-slate-200/60 px-3 py-1.5 rounded-lg">
-                    <FileCheck className="w-4 h-4 text-emerald-600" />
-                    <span>Locked & Archived</span>
+                    <FileCheck className="w-4 h-4 text-[#16865B]" />
+                    <span>Closed & Saved</span>
                   </div>
                 )}
               </div>
@@ -527,7 +595,7 @@ export const ShiftSessionsPage: React.FC = () => {
               rows={4}
               value={rejectionReason}
               onChange={(e) => setRejectionReason(e.target.value)}
-              placeholder="e.g. Nozzle 1 closing meter seems incorrect by 100 liters, cash drawer drop is missing UPI transaction slip."
+              placeholder="e.g. Petrol meter ending reading looks wrong, or UPI payment slip is missing."
               className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs"
             />
           </div>
@@ -545,11 +613,13 @@ export const ShiftSessionsPage: React.FC = () => {
               disabled={submitting}
               className="px-4 py-2 text-xs font-medium text-white bg-rose-600 hover:bg-rose-700 rounded-lg shadow-sm"
             >
-              {submitting ? 'Rejecting...' : 'Confirm Rejection'}
+              {submitting ? 'Sending back...' : 'Send Back for Fix'}
             </button>
           </div>
         </form>
       </Modal>
+        </>
+      )}
     </div>
   );
 };

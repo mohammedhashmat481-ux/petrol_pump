@@ -183,9 +183,9 @@ export const DispensersPage: React.FC = () => {
       {/* HEADER */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
         <div>
-          <h1 className="text-xl font-bold text-slate-800">Dispensing Machines & Nozzles</h1>
+          <h1 className="text-xl font-bold text-slate-800">Machines & Nozzles</h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Configure forecourt dispenser units, bind fuel lines, tanks, and track totalizer meters
+            Add or edit pump machines, attach nozzles to tanks, and check meter numbers
           </p>
         </div>
 
@@ -201,7 +201,7 @@ export const DispensersPage: React.FC = () => {
             className="px-3.5 py-2 text-xs font-medium text-white bg-sky-600 rounded-lg hover:bg-sky-700 shadow-sm flex items-center gap-1.5 transition-colors"
           >
             <Plus className="w-4 h-4" />
-            <span>Add Dispensing Machine</span>
+            <span>Add Machine</span>
           </button>
         </div>
       </div>

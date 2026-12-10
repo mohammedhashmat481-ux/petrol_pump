@@ -234,12 +234,12 @@ export const DiscrepanciesPage: React.FC = () => {
           <div className="flex items-center gap-2">
             <h1 className="text-xl font-bold text-slate-800 flex items-center gap-2">
               <ShieldAlert className="w-6 h-6 text-rose-600" />
-              <span>Intelligent Discrepancy Detection & Alert System</span>
+              <span>Alerts & Mistakes</span>
             </h1>
-            <Badge variant="danger">Real-Time Radar</Badge>
+            <Badge variant="danger">Live Alerts</Badge>
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
-            Automated multi-angle surveillance across meters, cash collections, DIP stock, and purchase invoices
+            Check meter differences, cash mismatches, stock alerts, and tanker bills
           </p>
         </div>
 
@@ -250,7 +250,7 @@ export const DiscrepanciesPage: React.FC = () => {
             className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 shadow-xs"
           >
             <SlidersHorizontal className="w-4 h-4 text-slate-400" />
-            <span>Threshold Settings</span>
+            <span>Settings</span>
           </button>
 
           <button
@@ -260,7 +260,7 @@ export const DiscrepanciesPage: React.FC = () => {
             className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg shadow-sm shadow-rose-600/30 transition-all disabled:opacity-50"
           >
             <RefreshCw className={`w-4 h-4 ${scanning ? 'animate-spin' : ''}`} />
-            <span>{scanning ? 'Auditing Database...' : 'Run Discrepancy Radar Scan'}</span>
+            <span>{scanning ? 'Checking...' : 'Check Mistakes Now'}</span>
           </button>
         </div>
       </div>
@@ -270,14 +270,14 @@ export const DiscrepanciesPage: React.FC = () => {
         {/* Total Open */}
         <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-xs">
           <div className="flex items-center justify-between text-slate-400">
-            <span className="text-[11px] font-bold uppercase tracking-wider">Total Open Alerts</span>
+            <span className="text-[11px] font-bold uppercase tracking-wider">Open Alerts</span>
             <AlertCircle className="w-4 h-4 text-amber-500" />
           </div>
           <div className="text-2xl font-black font-mono text-slate-900 mt-2">
             {stats?.totalOpen || 0}
           </div>
           <span className="text-[10px] text-slate-500 mt-0.5 block">
-            Awaiting human investigation
+            Waiting for Manager check
           </span>
         </div>
 

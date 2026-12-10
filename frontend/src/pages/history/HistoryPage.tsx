@@ -72,10 +72,10 @@ export const HistoryPage: React.FC = () => {
         <div>
           <h1 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
             <History className="w-6 h-6 text-sky-600" />
-            Complete Historical Audit Trail
+            Activity Log
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Searchable, immutable ledger of all operational actions, approvals, readings, and financial events
+            Search all pump changes, shift approvals, meter edits, and money entries
           </p>
         </div>
 

@@ -10,7 +10,12 @@ import {
   IndianRupee,
   RefreshCw,
   AlertTriangle,
-  Plus
+  Plus,
+  Gauge,
+  Receipt,
+  FileText,
+  UserCheck,
+  ArrowRight
 } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.js';
@@ -94,15 +99,201 @@ export const DashboardPage: React.FC = () => {
 
   const petrol = stats.fuels.find((f) => f.code === 'MS');
   const diesel = stats.fuels.find((f) => f.code === 'HSD');
+  const firstName = user?.fullName?.split(' ')[0] || 'Worker';
+
+  const petrolTanks = stats.tanks.items.filter((t) => t.fuelType?.code === 'MS');
+  const dieselTanks = stats.tanks.items.filter((t) => t.fuelType?.code === 'HSD');
+
+  const petrolStockLiters = petrolTanks.reduce((sum, t) => sum + Number(t.currentStockLiters || 0), 0);
+  const petrolCapacityLiters = petrolTanks.reduce((sum, t) => sum + Number(t.capacityLiters || 0), 0);
+  const petrolFillPct = petrolCapacityLiters > 0 ? (petrolStockLiters / petrolCapacityLiters) * 100 : 0;
+  const petrolLowStock = petrolTanks.some((t) => t.isLowStock);
+
+  const dieselStockLiters = dieselTanks.reduce((sum, t) => sum + Number(t.currentStockLiters || 0), 0);
+  const dieselCapacityLiters = dieselTanks.reduce((sum, t) => sum + Number(t.capacityLiters || 0), 0);
+  const dieselFillPct = dieselCapacityLiters > 0 ? (dieselStockLiters / dieselCapacityLiters) * 100 : 0;
+  const dieselLowStock = dieselTanks.some((t) => t.isLowStock);
+
+  // Simple, compact Worker Home screen with big tap targets and easy English
+  if (user?.role === 'WORKER') {
+    const workerActions = [
+      {
+        title: '1. Meter & Sales',
+        description: 'Start/end meter, UPI, card & cash count',
+        buttonText: 'Open Meter & Sales',
+        path: '/daily-sales',
+        icon: Gauge,
+        accent: 'bg-[#16865B] hover:bg-emerald-700 text-white',
+        cardBorder: 'border-emerald-200 bg-emerald-50/30'
+      },
+      {
+        title: '2. Credit (Udhaar)',
+        description: 'Customer balance & collect payment',
+        buttonText: 'Open Credit List',
+        path: '/credit',
+        icon: Receipt,
+        accent: 'bg-[#193653] hover:bg-[#315B80] text-white',
+        cardBorder: 'border-[#E3E8EF] bg-white'
+      },
+      {
+        title: '3. Expenses',
+        description: 'Tea, cleaning or repair money spent',
+        buttonText: 'Add Expense',
+        path: '/expenses',
+        icon: FileText,
+        accent: 'bg-[#193653] hover:bg-[#315B80] text-white',
+        cardBorder: 'border-[#E3E8EF] bg-white'
+      },
+      {
+        title: '4. Attendance',
+        description: 'Check in, check out or ask for leave',
+        buttonText: 'Mark Attendance',
+        path: '/attendance',
+        icon: UserCheck,
+        accent: 'bg-[#193653] hover:bg-[#315B80] text-white',
+        cardBorder: 'border-[#E3E8EF] bg-white'
+      }
+    ];
+
+    return (
+      <div className="space-y-3 max-w-4xl mx-auto">
+        {/* Compact Greeting + Shift Strip */}
+        <div className="bg-white rounded-xl border border-[#E3E8EF] px-4 py-3 shadow-xs flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h1 className="text-lg font-bold text-[#243447]">Hello, {firstName}!</h1>
+            <p className="text-xs text-[#718096]">Tap what you want to do today</p>
+          </div>
+          <div className="flex items-center gap-1.5 bg-[#eef3f8] border border-[#d5e1ed] px-3 py-1.5 rounded-lg text-xs">
+            <Clock className="w-3.5 h-3.5 text-[#193653] shrink-0" />
+            <strong className="text-[#193653]">
+              {stats.shifts.currentActiveShift?.name || 'Active Shift'}
+            </strong>
+            <span className="text-[#718096] font-mono">
+              ({stats.shifts.currentActiveShift?.startTime || '06:00'}–{stats.shifts.currentActiveShift?.endTime || '14:00'})
+            </span>
+          </div>
+        </div>
+
+        {/* Petrol & Diesel: Rate + Underground Litres Together */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {/* Petrol */}
+          <div className="bg-white p-3.5 rounded-xl border border-emerald-200 shadow-xs space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="px-2 py-0.5 rounded bg-[#16865B] text-white text-xs font-bold">
+                  Petrol
+                </span>
+                {petrolLowStock && (
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-100 text-[#DC4545] text-[10px] font-bold">
+                    <AlertTriangle className="w-3 h-3" /> Low
+                  </span>
+                )}
+              </div>
+              <div className="font-mono font-extrabold text-lg text-[#243447]">
+                ₹{petrol ? petrol.price.toFixed(2) : '--'}
+                <span className="text-[11px] font-normal text-[#718096]"> / L</span>
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-emerald-100">
+              <div className="flex items-baseline justify-between text-xs">
+                <span className="text-[#718096]">Underground Tank:</span>
+                <span className="font-mono font-bold text-[#16865B] text-sm">
+                  {petrolStockLiters.toLocaleString('en-IN', { maximumFractionDigits: 0 })} L
+                  <span className="text-[11px] font-normal text-[#718096]">
+                    {' '}/ {petrolCapacityLiters.toLocaleString('en-IN', { maximumFractionDigits: 0 })} L
+                  </span>
+                </span>
+              </div>
+              <div className="w-full bg-emerald-100 h-1.5 rounded-full mt-1.5 overflow-hidden">
+                <div
+                  className={`h-full rounded-full ${petrolLowStock ? 'bg-[#DC4545]' : 'bg-[#16865B]'}`}
+                  style={{ width: `${Math.min(petrolFillPct, 100)}%` }}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Diesel */}
+          <div className="bg-white p-3.5 rounded-xl border border-amber-200 shadow-xs space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="px-2 py-0.5 rounded bg-[#C18428] text-white text-xs font-bold">
+                  Diesel
+                </span>
+                {dieselLowStock && (
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-100 text-[#DC4545] text-[10px] font-bold">
+                    <AlertTriangle className="w-3 h-3" /> Low
+                  </span>
+                )}
+              </div>
+              <div className="font-mono font-extrabold text-lg text-[#243447]">
+                ₹{diesel ? diesel.price.toFixed(2) : '--'}
+                <span className="text-[11px] font-normal text-[#718096]"> / L</span>
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-amber-100">
+              <div className="flex items-baseline justify-between text-xs">
+                <span className="text-[#718096]">Underground Tank:</span>
+                <span className="font-mono font-bold text-[#C18428] text-sm">
+                  {dieselStockLiters.toLocaleString('en-IN', { maximumFractionDigits: 0 })} L
+                  <span className="text-[11px] font-normal text-[#718096]">
+                    {' '}/ {dieselCapacityLiters.toLocaleString('en-IN', { maximumFractionDigits: 0 })} L
+                  </span>
+                </span>
+              </div>
+              <div className="w-full bg-amber-100 h-1.5 rounded-full mt-1.5 overflow-hidden">
+                <div
+                  className={`h-full rounded-full ${dieselLowStock ? 'bg-[#DC4545]' : 'bg-[#C18428]'}`}
+                  style={{ width: `${Math.min(dieselFillPct, 100)}%` }}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Compact Action Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {workerActions.map((act) => {
+            const Icon = act.icon;
+            return (
+              <Link
+                key={act.path}
+                to={act.path}
+                className={`rounded-xl border p-3.5 shadow-xs flex flex-col justify-between gap-3 hover:shadow-md transition-all ${act.cardBorder}`}
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-lg bg-white border border-[#E3E8EF] text-[#193653] flex items-center justify-center shrink-0">
+                    <Icon className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-sm font-bold text-[#243447]">{act.title}</h2>
+                    <p className="text-xs text-[#718096] truncate">{act.description}</p>
+                  </div>
+                </div>
+                <div
+                  className={`w-full min-h-[42px] px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${act.accent}`}
+                >
+                  <span>{act.buttonText}</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </div>
+              </Link>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
       {/* HEADER SECTION */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
         <div>
-          <h1 className="text-xl font-bold text-slate-800">Station Overview & Cockpit</h1>
+          <h1 className="text-xl font-bold text-slate-800">Pump Overview</h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Real-time live monitoring of dispensers, nozzles, fuel tanks and staff shift operations
+            Live status of pumps, underground fuel tanks, shifts, and staff
           </p>
         </div>
 
@@ -116,7 +307,7 @@ export const DashboardPage: React.FC = () => {
           </button>
           {canManagePricing && (
             <Link
-              to="/pricing"
+              to={isOwner ? '/settings?tab=pricing' : '/pricing'}
               className="px-3.5 py-2 text-xs font-medium text-white bg-sky-600 rounded-lg hover:bg-sky-700 shadow-sm shadow-sky-600/20 flex items-center gap-1.5 transition-colors"
             >
               <IndianRupee className="w-3.5 h-3.5" />
@@ -140,10 +331,13 @@ export const DashboardPage: React.FC = () => {
             <div className="text-2xl font-bold text-slate-800">
               {stats.tanks.totalCurrentStockLiters.toLocaleString('en-IN', { maximumFractionDigits: 0 })} L
             </div>
-            <div className="text-xs text-slate-500 mt-1 flex items-center gap-1">
-              <span>Capacity: {stats.tanks.totalCapacityLiters.toLocaleString('en-IN')} L</span>
-              <span className="font-semibold text-slate-700">
-                ({stats.tanks.overallFillPercentage.toFixed(1)}%)
+            <div className="text-xs text-slate-500 mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span className="font-semibold text-[#16865B]">
+                Petrol: {petrolStockLiters.toLocaleString('en-IN', { maximumFractionDigits: 0 })} L
+              </span>
+              <span>•</span>
+              <span className="font-semibold text-[#C18428]">
+                Diesel: {dieselStockLiters.toLocaleString('en-IN', { maximumFractionDigits: 0 })} L
               </span>
             </div>
           </div>
@@ -158,7 +352,7 @@ export const DashboardPage: React.FC = () => {
         {/* Dispensers & Nozzles */}
         <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Dispensers & Nozzles</span>
+            <span className="text-xs font-medium text-slate-500">Fuel Pumps</span>
             <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
               <Fuel className="w-4 h-4" />
             </div>
@@ -208,7 +402,7 @@ export const DashboardPage: React.FC = () => {
         {/* Staff & Roles */}
         <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Registered Staff</span>
+            <span className="text-xs font-medium text-slate-500">Staff</span>
             <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
               <Users className="w-4 h-4" />
             </div>
@@ -222,11 +416,11 @@ export const DashboardPage: React.FC = () => {
               <span>•</span>
               <span>{stats.staff.managers} Mgr</span>
               <span>•</span>
-              <span>{stats.staff.workers} Attendants</span>
+              <span>{stats.staff.workers} Workers</span>
             </div>
           </div>
           <div className="mt-3 text-[11px] text-slate-400">
-            Role-Based Access Control Active
+            Staff accounts active
           </div>
         </div>
       </div>
@@ -313,7 +507,7 @@ export const DashboardPage: React.FC = () => {
             </div>
             {isOwner && (
               <Link
-                to="/tanks"
+                to="/settings?tab=tanks"
                 className="text-xs font-medium text-sky-600 hover:text-sky-700 flex items-center gap-1"
               >
                 <span>Manage Tanks</span>
@@ -368,11 +562,11 @@ export const DashboardPage: React.FC = () => {
           <div className="flex items-center justify-between pb-3 border-b border-slate-100">
             <div className="flex items-center gap-2">
               <Fuel className="w-4 h-4 text-emerald-600" />
-              <h2 className="text-sm font-bold text-slate-800">Forecourt Dispensers & Nozzles</h2>
+              <h2 className="text-sm font-bold text-slate-800">Pump Machines & Nozzles</h2>
             </div>
             {isOwner && (
               <Link
-                to="/dispensers"
+                to="/settings?tab=dispensers"
                 className="text-xs font-medium text-sky-600 hover:text-sky-700 flex items-center gap-1"
               >
                 <span>Manage Machines</span>
@@ -433,11 +627,11 @@ export const DashboardPage: React.FC = () => {
         <div className="flex items-center justify-between pb-3 border-b border-slate-100">
           <div className="flex items-center gap-2">
             <IndianRupee className="w-4 h-4 text-slate-600" />
-            <h2 className="text-sm font-bold text-slate-800">Recent Price Audit Trail</h2>
+            <h2 className="text-sm font-bold text-slate-800">Recent Fuel Price Changes</h2>
           </div>
           {canManagePricing && (
             <Link
-              to="/pricing"
+              to={isOwner ? '/settings?tab=pricing' : '/pricing'}
               className="text-xs font-medium text-sky-600 hover:text-sky-700 flex items-center gap-1"
             >
               <span>View Full History</span>
@@ -584,8 +778,8 @@ export const DashboardPage: React.FC = () => {
       <Modal
         isOpen={!!selectedFuel}
         onClose={() => setSelectedFuel(null)}
-        title={`Update Price: ${selectedFuel?.name}`}
-        subtitle="Changes take effect immediately and are logged with an immutable audit record"
+        title={`Change Fuel Rate: ${selectedFuel?.name}`}
+        subtitle="New rate starts immediately and is saved in price history"
       >
         <form onSubmit={handlePriceUpdate} className="space-y-4">
           <div>
@@ -618,7 +812,7 @@ export const DashboardPage: React.FC = () => {
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Audit Reason / Authority Order *
+              Reason for Price Change *
             </label>
             <textarea
               required
@@ -643,7 +837,7 @@ export const DashboardPage: React.FC = () => {
               disabled={priceSubmitting}
               className="px-4 py-2 text-xs font-medium text-white bg-sky-600 hover:bg-sky-700 rounded-lg shadow-sm transition-colors disabled:opacity-50"
             >
-              {priceSubmitting ? 'Recording...' : 'Publish Rate Change'}
+              {priceSubmitting ? 'Saving...' : 'Save New Price'}
             </button>
           </div>
         </form>

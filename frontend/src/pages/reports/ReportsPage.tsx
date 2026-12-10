@@ -18,6 +18,8 @@ import {
   ArrowDownRight,
   Filter
 } from 'lucide-react';
+import { Suspense, lazy } from 'react';
+import { History as HistoryIcon } from 'lucide-react';
 import { api } from '../../api/client.js';
 import {
   DailySalesReportResponse,
@@ -27,6 +29,11 @@ import {
 } from '../../types/index.js';
 import { Badge } from '../../components/common/Badge.js';
 import { EmptyState } from '../../components/common/EmptyState.js';
+
+const HistoryPage = lazy(() => import('../history/HistoryPage.js'));
+const PricingPage = lazy(() =>
+  import('../pricing/PricingPage.js').then((m) => ({ default: m.PricingPage }))
+);
 
 type ReportTab =
   | 'daily-sales'
@@ -38,7 +45,9 @@ type ReportTab =
   | 'suppliers'
   | 'credit'
   | 'expenses'
-  | 'attendance';
+  | 'attendance'
+  | 'pricing'
+  | 'history';
 
 export const ReportsPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<ReportTab>('daily-sales');
@@ -98,6 +107,7 @@ export const ReportsPage: React.FC = () => {
   };
 
   useEffect(() => {
+    if (activeTab === 'history' || activeTab === 'pricing') return;
     loadReport();
   }, [activeTab, period]);
 
@@ -125,10 +135,10 @@ export const ReportsPage: React.FC = () => {
         <div>
           <h1 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
             <BarChart3 className="w-6 h-6 text-sky-600" />
-            Reports & Business Analytics
+            Reports & History
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Real-time forecourt sales, financial statements, stock reconciliation, and audit logs
+            Daily sales, cash & money, staff performance, fuel stock, price changes, and full pump activity log
           </p>
         </div>
 
@@ -239,15 +249,17 @@ export const ReportsPage: React.FC = () => {
         <nav className="flex space-x-6 min-w-max">
           {[
             { id: 'daily-sales', label: 'Daily Sales', icon: Fuel },
-            { id: 'financial', label: 'Financial & Cash Flow', icon: IndianRupee },
-            { id: 'employees', label: 'Employee Performance', icon: Users },
-            { id: 'stock', label: 'Stock Reconciliation', icon: Layers },
+            { id: 'financial', label: 'Cash & Money', icon: IndianRupee },
+            { id: 'employees', label: 'Staff Report', icon: Users },
+            { id: 'stock', label: 'Tank Stock', icon: Layers },
             { id: 'machines', label: 'Machines', icon: Fuel },
             { id: 'nozzles', label: 'Nozzles', icon: Fuel },
-            { id: 'suppliers', label: 'OMC Suppliers', icon: Truck },
-            { id: 'credit', label: 'Customer Credit', icon: Receipt },
-            { id: 'expenses', label: 'Station Expenses', icon: FileText },
-            { id: 'attendance', label: 'Attendance', icon: Clock }
+            { id: 'suppliers', label: 'Suppliers', icon: Truck },
+            { id: 'credit', label: 'Credit (Udhaar)', icon: Receipt },
+            { id: 'expenses', label: 'Expenses', icon: FileText },
+            { id: 'attendance', label: 'Attendance', icon: Clock },
+            { id: 'pricing', label: 'Fuel Prices', icon: IndianRupee },
+            { id: 'history', label: 'Activity Log', icon: HistoryIcon }
           ].map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -706,6 +718,30 @@ export const ReportsPage: React.FC = () => {
             </pre>
           </div>
         </div>
+      )}
+
+      {activeTab === 'pricing' && (
+        <Suspense
+          fallback={
+            <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-xs text-slate-500">
+              Loading fuel prices...
+            </div>
+          }
+        >
+          <PricingPage />
+        </Suspense>
+      )}
+
+      {activeTab === 'history' && (
+        <Suspense
+          fallback={
+            <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-xs text-slate-500">
+              Loading activity log...
+            </div>
+          }
+        >
+          <HistoryPage />
+        </Suspense>
       )}
     </div>
   );

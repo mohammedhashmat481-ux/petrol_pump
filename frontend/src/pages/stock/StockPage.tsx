@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import {
   Layers,
   AlertTriangle,
@@ -14,7 +14,9 @@ import {
   Check,
   Calculator,
   Sliders,
-  Clock
+  Clock,
+  Truck,
+  Building2
 } from 'lucide-react';
 import { api } from '../../api/client.js';
 import {
@@ -27,9 +29,13 @@ import {
 import { Badge } from '../../components/common/Badge.js';
 import { Modal } from '../../components/common/Modal.js';
 import { EmptyState } from '../../components/common/EmptyState.js';
+import { CardSkeleton } from '../../components/common/Skeleton.js';
+
+const PurchasesPage = lazy(() => import('../purchases/PurchasesPage.js'));
+const SuppliersPage = lazy(() => import('../suppliers/SuppliersPage.js'));
 
 export const StockPage: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'matrix' | 'dip' | 'ledger' | 'adjustments'>('matrix');
+  const [activeTab, setActiveTab] = useState<'matrix' | 'dip' | 'purchases' | 'suppliers' | 'ledger' | 'adjustments'>('matrix');
   const [summaries, setSummaries] = useState<TankStockSummary[]>([]);
   const [tanks, setTanks] = useState<Tank[]>([]);
   const [ledgerEntries, setLedgerEntries] = useState<StockLedgerEntry[]>([]);
@@ -218,20 +224,20 @@ export const StockPage: React.FC = () => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
-            <Layers className="w-6 h-6 text-sky-600" />
-            Stock & Inventory Management
+          <h1 className="text-xl font-bold text-[#243447] tracking-tight flex items-center gap-2">
+            <Layers className="w-6 h-6 text-[#193653]" />
+            Stock & Tanker Deliveries
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Real-time tank volumes, physical DIP calibration audits, and the immutable stock ledger
+          <p className="text-xs text-[#718096] mt-1">
+            Check underground tank fuel, DIP readings, tanker purchases, and suppliers
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={loadData}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors shadow-2xs"
+            className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors shadow-2xs"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             Refresh
@@ -239,18 +245,18 @@ export const StockPage: React.FC = () => {
 
           <button
             onClick={() => setAdjModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors shadow-2xs"
+            className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors shadow-2xs"
           >
-            <Sliders className="w-3.5 h-3.5 text-amber-600" />
-            Request Adjustment
+            <Sliders className="w-3.5 h-3.5 text-[#C18428]" />
+            Adjust Stock
           </button>
 
           <button
             onClick={() => setDipModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-lg transition-colors shadow-xs"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] text-xs font-semibold text-white bg-[#193653] hover:bg-[#315B80] rounded-lg transition-colors shadow-xs"
           >
             <Plus className="w-3.5 h-3.5" />
-            Record Daily DIP
+            Add DIP Check
           </button>
         </div>
       </div>
@@ -349,57 +355,95 @@ export const StockPage: React.FC = () => {
       </div>
 
       {/* Tabs */}
-      <div className="border-b border-slate-200">
-        <nav className="flex space-x-6">
+      <div className="border-b border-slate-200 overflow-x-auto scroll-touch">
+        <nav className="flex space-x-5 min-w-max">
           <button
             onClick={() => setActiveTab('matrix')}
-            className={`pb-3 text-xs font-semibold border-b-2 flex items-center gap-1.5 transition-colors ${
+            className={`pb-3 text-xs font-semibold border-b-2 flex items-center gap-1.5 transition-colors whitespace-nowrap ${
               activeTab === 'matrix'
-                ? 'border-sky-600 text-sky-600'
+                ? 'border-[#193653] text-[#193653]'
                 : 'border-transparent text-slate-500 hover:text-slate-700'
             }`}
           >
             <Activity className="w-3.5 h-3.5" />
-            Daily Stock Reconciliation Matrix
+            Fuel Stock
           </button>
 
           <button
             onClick={() => setActiveTab('dip')}
-            className={`pb-3 text-xs font-semibold border-b-2 flex items-center gap-1.5 transition-colors ${
+            className={`pb-3 text-xs font-semibold border-b-2 flex items-center gap-1.5 transition-colors whitespace-nowrap ${
               activeTab === 'dip'
-                ? 'border-sky-600 text-sky-600'
+                ? 'border-[#193653] text-[#193653]'
                 : 'border-transparent text-slate-500 hover:text-slate-700'
             }`}
           >
             <Calculator className="w-3.5 h-3.5" />
-            Physical DIP Calibration Audits ({dipReadings.length})
+            DIP Check ({dipReadings.length})
+          </button>
+
+          <button
+            onClick={() => setActiveTab('purchases')}
+            className={`pb-3 text-xs font-semibold border-b-2 flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+              activeTab === 'purchases'
+                ? 'border-[#193653] text-[#193653]'
+                : 'border-transparent text-slate-500 hover:text-slate-700'
+            }`}
+          >
+            <Truck className="w-3.5 h-3.5" />
+            Tanker Bills
+          </button>
+
+          <button
+            onClick={() => setActiveTab('suppliers')}
+            className={`pb-3 text-xs font-semibold border-b-2 flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+              activeTab === 'suppliers'
+                ? 'border-[#193653] text-[#193653]'
+                : 'border-transparent text-slate-500 hover:text-slate-700'
+            }`}
+          >
+            <Building2 className="w-3.5 h-3.5" />
+            Suppliers
           </button>
 
           <button
             onClick={() => setActiveTab('ledger')}
-            className={`pb-3 text-xs font-semibold border-b-2 flex items-center gap-1.5 transition-colors ${
+            className={`pb-3 text-xs font-semibold border-b-2 flex items-center gap-1.5 transition-colors whitespace-nowrap ${
               activeTab === 'ledger'
-                ? 'border-sky-600 text-sky-600'
+                ? 'border-[#193653] text-[#193653]'
                 : 'border-transparent text-slate-500 hover:text-slate-700'
             }`}
           >
             <FileText className="w-3.5 h-3.5" />
-            Stock Movement Ledger (Source of Truth)
+            Stock Log
           </button>
 
           <button
             onClick={() => setActiveTab('adjustments')}
-            className={`pb-3 text-xs font-semibold border-b-2 flex items-center gap-1.5 transition-colors ${
+            className={`pb-3 text-xs font-semibold border-b-2 flex items-center gap-1.5 transition-colors whitespace-nowrap ${
               activeTab === 'adjustments'
-                ? 'border-sky-600 text-sky-600'
+                ? 'border-[#193653] text-[#193653]'
                 : 'border-transparent text-slate-500 hover:text-slate-700'
             }`}
           >
             <Sliders className="w-3.5 h-3.5" />
-            Approved Adjustments ({adjustments.length})
+            Adjust Stock ({adjustments.length})
           </button>
         </nav>
       </div>
+
+      {/* COMBINED TAB: TANKER PURCHASES */}
+      {activeTab === 'purchases' && (
+        <Suspense fallback={<CardSkeleton count={2} />}>
+          <PurchasesPage />
+        </Suspense>
+      )}
+
+      {/* COMBINED TAB: OMC SUPPLIERS */}
+      {activeTab === 'suppliers' && (
+        <Suspense fallback={<CardSkeleton count={2} />}>
+          <SuppliersPage />
+        </Suspense>
+      )}
 
       {/* TAB 1: DAILY STOCK RECONCILIATION MATRIX */}
       {activeTab === 'matrix' && (

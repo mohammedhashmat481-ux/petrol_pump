@@ -1,9 +1,42 @@
-import React, { useState, useEffect } from 'react';
-import { Settings, Save, RefreshCw, AlertCircle, Building2 } from 'lucide-react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import {
+  Settings,
+  Save,
+  RefreshCw,
+  AlertCircle,
+  Building2,
+  Fuel,
+  Database,
+  Clock,
+  IndianRupee
+} from 'lucide-react';
 import { api } from '../../api/client.js';
 import { StationProfile } from '../../types/index.js';
 
+const DispensersPage = lazy(() =>
+  import('../dispensers/DispensersPage.js').then((m) => ({ default: m.DispensersPage }))
+);
+const TanksPage = lazy(() =>
+  import('../tanks/TanksPage.js').then((m) => ({ default: m.TanksPage }))
+);
+const ShiftsPage = lazy(() =>
+  import('../shifts/ShiftsPage.js').then((m) => ({ default: m.ShiftsPage }))
+);
+const PricingPage = lazy(() =>
+  import('../pricing/PricingPage.js').then((m) => ({ default: m.PricingPage }))
+);
+
+type SetupTab = 'profile' | 'dispensers' | 'tanks' | 'shifts' | 'pricing';
+
 export const SettingsPage: React.FC = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialTab = (searchParams.get('tab') as SetupTab) || 'profile';
+  const [activeTab, setActiveTab] = useState<SetupTab>(
+    ['profile', 'dispensers', 'tanks', 'shifts', 'pricing'].includes(initialTab)
+      ? initialTab
+      : 'profile'
+  );
   const [profile, setProfile] = useState<StationProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -51,6 +84,18 @@ export const SettingsPage: React.FC = () => {
     fetchProfile();
   }, []);
 
+  useEffect(() => {
+    const paramTab = searchParams.get('tab') as SetupTab | null;
+    if (paramTab && ['profile', 'dispensers', 'tanks', 'shifts', 'pricing'].includes(paramTab)) {
+      setActiveTab(paramTab);
+    }
+  }, [searchParams]);
+
+  const handleTabChange = (tab: SetupTab) => {
+    setActiveTab(tab);
+    setSearchParams(tab === 'profile' ? {} : { tab }, { replace: true });
+  };
+
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -73,7 +118,7 @@ export const SettingsPage: React.FC = () => {
         timezone: 'Asia/Kolkata'
       });
       setProfile(updated);
-      setSuccessMsg('Station profile and business parameters updated successfully.');
+      setSuccessMsg('Pump details saved.');
     } catch (err: any) {
       setError(err.message || 'Failed to save settings.');
     } finally {
@@ -81,25 +126,55 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64 text-slate-400 gap-2">
-        <RefreshCw className="w-5 h-5 animate-spin text-sky-600" />
-        <span className="text-xs font-medium">Loading station settings...</span>
-      </div>
-    );
-  }
-
   return (
-    <div className="space-y-6 max-w-4xl">
+    <div className="space-y-6">
       {/* HEADER */}
-      <div className="pb-4 border-b border-slate-200">
-        <h1 className="text-xl font-bold text-slate-800">Station Profile & Business Settings</h1>
+      <div className="pb-3 border-b border-slate-200">
+        <h1 className="text-xl font-bold text-slate-800 flex items-center gap-2">
+          <Settings className="w-5 h-5 text-[#193653]" />
+          <span>Pump Setup & Settings</span>
+        </h1>
         <p className="text-xs text-slate-500 mt-0.5">
-          Configure OMC dealership credentials, legal GSTIN registration, retail invoice metadata, and operational parameters
+          Manage pump details, fuel machines, underground tanks, shift timings, and fuel prices in one place
         </p>
+
+        <div className="flex items-center gap-2 overflow-x-auto scroll-touch mt-4 pt-3 border-t border-slate-100">
+          {[
+            { id: 'profile', label: 'Pump Details', icon: Building2 },
+            { id: 'dispensers', label: 'Machines & Nozzles', icon: Fuel },
+            { id: 'tanks', label: 'Fuel Tanks', icon: Database },
+            { id: 'shifts', label: 'Shifts & Timing', icon: Clock },
+            { id: 'pricing', label: 'Fuel Prices', icon: IndianRupee }
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => handleTabChange(tab.id as SetupTab)}
+                className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap flex items-center gap-1.5 transition-colors ${
+                  active
+                    ? 'bg-[#193653] text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
+      {activeTab === 'profile' && (
+        loading ? (
+          <div className="flex items-center justify-center h-64 text-slate-400 gap-2">
+            <RefreshCw className="w-5 h-5 animate-spin text-sky-600" />
+            <span className="text-xs font-medium">Loading pump details...</span>
+          </div>
+        ) : (
+        <div className="space-y-4 max-w-4xl">
       {error && (
         <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl flex items-center gap-2 text-xs text-rose-700">
           <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
@@ -114,11 +189,11 @@ export const SettingsPage: React.FC = () => {
       )}
 
       {/* FORM CARD */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-6">
+      <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 sm:p-6">
         <form onSubmit={handleSaveProfile} className="space-y-5">
           <div className="flex items-center gap-2 pb-3 border-b border-slate-100 text-slate-800 font-bold text-sm">
             <Building2 className="w-4 h-4 text-sky-600" />
-            <span>Retail Petroleum Outlet Particulars</span>
+            <span>Petrol Pump Information</span>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -138,7 +213,7 @@ export const SettingsPage: React.FC = () => {
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Oil Marketing Company (OMC) *
+                Company (BPCL / IOCL / HPCL) *
               </label>
               <select
                 value={companyName}
@@ -159,7 +234,7 @@ export const SettingsPage: React.FC = () => {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Dealer SAP / Retail Code *
+                Dealer Code *
               </label>
               <input
                 type="text"
@@ -173,7 +248,7 @@ export const SettingsPage: React.FC = () => {
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                GSTIN Registration *
+                GST Number *
               </label>
               <input
                 type="text"
@@ -202,7 +277,7 @@ export const SettingsPage: React.FC = () => {
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Station Address Line *
+              Pump Address *
             </label>
             <input
               type="text"
@@ -260,7 +335,7 @@ export const SettingsPage: React.FC = () => {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Station Contact Number *
+                Phone Number *
               </label>
               <input
                 type="text"
@@ -273,7 +348,7 @@ export const SettingsPage: React.FC = () => {
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Official Station Email
+                Pump Email
               </label>
               <input
                 type="email"
@@ -309,14 +384,41 @@ export const SettingsPage: React.FC = () => {
             <button
               type="submit"
               disabled={saving}
-              className="px-5 py-2.5 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-xs font-medium shadow-sm flex items-center gap-1.5 transition-colors disabled:opacity-50"
+              className="px-5 py-2.5 bg-[#193653] hover:bg-[#315B80] text-white rounded-lg text-xs font-semibold shadow-sm flex items-center gap-1.5 transition-colors disabled:opacity-50"
             >
               <Save className="w-4 h-4" />
-              <span>{saving ? 'Saving...' : 'Save Station Settings'}</span>
+              <span>{saving ? 'Saving...' : 'Save Pump Details'}</span>
             </button>
           </div>
         </form>
       </div>
+        </div>
+        )
+      )}
+
+      {activeTab === 'dispensers' && (
+        <Suspense fallback={<div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-xs text-slate-500">Loading machines & nozzles...</div>}>
+          <DispensersPage />
+        </Suspense>
+      )}
+
+      {activeTab === 'tanks' && (
+        <Suspense fallback={<div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-xs text-slate-500">Loading fuel tanks...</div>}>
+          <TanksPage />
+        </Suspense>
+      )}
+
+      {activeTab === 'shifts' && (
+        <Suspense fallback={<div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-xs text-slate-500">Loading shifts & timing...</div>}>
+          <ShiftsPage />
+        </Suspense>
+      )}
+
+      {activeTab === 'pricing' && (
+        <Suspense fallback={<div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-xs text-slate-500">Loading fuel prices...</div>}>
+          <PricingPage />
+        </Suspense>
+      )}
     </div>
   );
 };

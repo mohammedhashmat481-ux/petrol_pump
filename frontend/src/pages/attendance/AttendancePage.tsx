@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import {
   CalendarCheck,
   Clock,
@@ -23,7 +23,8 @@ import {
   TrendingUp,
   Percent,
   Check,
-  X
+  X,
+  Users
 } from 'lucide-react';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.js';
@@ -43,13 +44,17 @@ import { Badge } from '../../components/common/Badge.js';
 import { Modal } from '../../components/common/Modal.js';
 import { EmptyState } from '../../components/common/EmptyState.js';
 
+const EmployeesPage = lazy(() =>
+  import('../employees/EmployeesPage.js').then((m) => ({ default: m.EmployeesPage }))
+);
+
 export const AttendancePage: React.FC = () => {
   const { user } = useAuth();
   const isManagerOrAdmin = user?.role === 'OWNER' || user?.role === 'MANAGER';
 
   // Active Tab
   const [activeTab, setActiveTab] = useState<
-    'daily' | 'monthly' | 'schedules' | 'leaves' | 'reports'
+    'daily' | 'monthly' | 'schedules' | 'leaves' | 'employees' | 'reports'
   >('daily');
 
   // Loading & State
@@ -136,7 +141,7 @@ export const AttendancePage: React.FC = () => {
     try {
       const [shifts, users] = await Promise.all([
         api.get<ShiftMaster[]>('/shifts'),
-        api.get<User[]>('/users')
+        isManagerOrAdmin ? api.get<User[]>('/users').catch(() => []) : Promise.resolve([])
       ]);
       setShiftsList(shifts);
       setEmployeesList(users.filter((u) => u.status === 'ACTIVE'));
@@ -420,42 +425,41 @@ export const AttendancePage: React.FC = () => {
       )}
 
       {/* HEADER & QUICK WORKER CONSOLE */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs">
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-xs">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shadow-indigo-600/30">
+              <div className="w-10 h-10 rounded-xl bg-[#193653] text-white flex items-center justify-center shadow-sm shrink-0">
                 <CalendarCheck className="w-5 h-5" />
               </div>
               <div>
-                <h1 className="text-xl font-black text-slate-900 tracking-tight flex items-center gap-2">
-                  Staff Attendance & Shift Tracking
-                  <span className="text-xs px-2 py-0.5 font-bold uppercase rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                    Separate Module
-                  </span>
+                <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight flex flex-wrap items-center gap-2">
+                  {isManagerOrAdmin ? 'Staff & Attendance' : 'My Attendance'}
                 </h1>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Automated clock-in/out, late arrivals calculation, overtime verification, rotational rosters & leaves
+                  {isManagerOrAdmin
+                    ? 'Track daily staff attendance, monthly sheets, shift roster, leaves, and staff accounts'
+                    : 'Tap Check In when you start work, Check Out when you finish'}
                 </p>
               </div>
             </div>
           </div>
 
           {/* WORKER QUICK CLOCK-IN/OUT CONSOLE */}
-          <div className="flex items-center gap-2.5 bg-slate-50 p-2 rounded-xl border border-slate-200">
-            <div className="px-3 py-1">
-              <div className="text-[10px] font-bold text-slate-400 uppercase">My Forecourt Status</div>
+          <div className="flex flex-wrap items-center gap-2.5 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+            <div className="px-2 py-1 min-w-[130px]">
+              <div className="text-[10px] font-bold text-slate-400 uppercase">Today Status</div>
               <div className="text-xs font-semibold text-slate-800 flex items-center gap-1.5 mt-0.5">
                 {currentWorkerRecord ? (
                   <>
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                    <span>{currentWorkerRecord.status}</span>
+                    <span className="w-2 h-2 rounded-full bg-[#16865B] animate-pulse" />
+                    <span>{currentWorkerRecord.status === 'PRESENT' ? 'Checked In' : currentWorkerRecord.status}</span>
                     <span className="text-slate-400 font-normal">
                       ({formatDuration(currentWorkerRecord.workingDurationMinutes)})
                     </span>
                   </>
                 ) : (
-                  <span className="text-slate-500">Not Clocked In Today</span>
+                  <span className="text-slate-500">Not Checked In</span>
                 )}
               </div>
             </div>
@@ -463,58 +467,73 @@ export const AttendancePage: React.FC = () => {
             {!currentWorkerRecord?.checkInTime ? (
               <button
                 onClick={() => setIsClockInModalOpen(true)}
-                className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors"
+                className="px-4 py-2.5 min-h-[44px] bg-[#16865B] hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors"
               >
-                <Clock className="w-3.5 h-3.5" />
-                <span>Clock In</span>
+                <Clock className="w-4 h-4" />
+                <span>Check In Now</span>
               </button>
             ) : !currentWorkerRecord.checkOutTime ? (
               <button
                 onClick={() => setIsClockOutModalOpen(true)}
-                className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors"
+                className="px-4 py-2.5 min-h-[44px] bg-[#DC4545] hover:bg-rose-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors"
               >
-                <Clock className="w-3.5 h-3.5" />
-                <span>Clock Out</span>
+                <Clock className="w-4 h-4" />
+                <span>Check Out Now</span>
               </button>
             ) : (
-              <span className="px-3 py-1.5 bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold">
-                Shift Logged Out
+              <span className="px-3 py-2 min-h-[44px] flex items-center bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold">
+                Done for Today
               </span>
             )}
 
             <button
               onClick={() => setIsLeaveModalOpen(true)}
-              className="px-3 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors"
+              className="px-3.5 py-2.5 min-h-[44px] bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors"
             >
-              <Calendar className="w-3.5 h-3.5 text-slate-500" />
-              <span>Apply Leave</span>
+              <Calendar className="w-4 h-4 text-slate-500" />
+              <span>Ask Leave</span>
             </button>
           </div>
         </div>
 
         {/* NAVIGATION TABS */}
-        <div className="flex items-center gap-2 mt-5 border-t border-slate-100 pt-4 overflow-x-auto">
-          {[
-            { id: 'daily', label: 'Daily Attendance Roster', icon: UserCheck },
-            { id: 'monthly', label: 'Monthly Matrix & %', icon: Calendar },
-            { id: 'schedules', label: 'Rotational Schedules', icon: Layers },
-            { id: 'leaves', label: 'Leave Management', icon: FileText },
-            { id: 'reports', label: 'Attendance Reports', icon: BarChart3 }
-          ].map((tab) => {
+        <div
+          className={`mt-4 border-t border-slate-100 pt-4 ${
+            isManagerOrAdmin
+              ? 'flex items-center gap-2 overflow-x-auto'
+              : 'grid grid-cols-2 gap-2'
+          }`}
+        >
+          {(isManagerOrAdmin
+            ? [
+                { id: 'daily', label: "Today's Attendance", icon: UserCheck },
+                { id: 'monthly', label: 'Monthly Sheet', icon: Calendar },
+                { id: 'schedules', label: 'Shift Roster', icon: Layers },
+                { id: 'leaves', label: 'Leave Requests', icon: FileText },
+                { id: 'employees', label: 'Staff List', icon: Users },
+                { id: 'reports', label: 'Attendance Report', icon: BarChart3 }
+              ]
+            : [
+                { id: 'daily', label: 'My Attendance', icon: UserCheck },
+                { id: 'leaves', label: 'My Leaves', icon: FileText }
+              ]
+          ).map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id as any)}
-                className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all shrink-0 ${
+                className={`flex items-center justify-center gap-1.5 px-3 py-2.5 min-h-[44px] rounded-xl text-xs font-bold transition-all ${
+                  isManagerOrAdmin ? 'shrink-0' : 'w-full'
+                } ${
                   active
-                    ? 'bg-indigo-600 text-white shadow-xs'
+                    ? 'bg-[#193653] text-white shadow-xs'
                     : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
                 }`}
               >
-                <Icon className="w-4 h-4" />
-                <span>{tab.label}</span>
+                <Icon className="w-4 h-4 shrink-0" />
+                <span className="truncate">{tab.label}</span>
               </button>
             );
           })}
@@ -530,9 +549,80 @@ export const AttendancePage: React.FC = () => {
       )}
 
       {/* ============================================================== */}
-      {/* TAB 1: DAILY ATTENDANCE ROSTER */}
+      {/* TAB 1: DAILY ATTENDANCE (SIMPLE WORKER VIEW VS ADMIN ROSTER) */}
       {/* ============================================================== */}
-      {activeTab === 'daily' && (
+      {activeTab === 'daily' && !isManagerOrAdmin && (
+        <div className="space-y-4">
+          <div className="bg-white p-4 rounded-xl border border-slate-200 flex items-center justify-between gap-3 shadow-xs">
+            <span className="text-xs font-bold text-slate-700">Check Date:</span>
+            <input
+              type="date"
+              value={selectedDate}
+              onChange={(e) => setSelectedDate(e.target.value)}
+              className="px-3 py-2 min-h-[42px] bg-slate-50 border border-slate-200 rounded-lg text-sm font-semibold text-slate-800"
+            />
+          </div>
+
+          {loading ? (
+            <div className="bg-white p-8 rounded-2xl border border-slate-200 text-center text-xs text-slate-400">
+              Loading your attendance...
+            </div>
+          ) : !currentWorkerRecord ? (
+            <div className="bg-white p-6 rounded-2xl border border-slate-200 text-center space-y-3">
+              <EmptyState
+                icon={CalendarCheck}
+                title="No Check-In on This Date"
+                description="Tap 'Check In Now' above when you arrive at the pump."
+              />
+            </div>
+          ) : (
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-base font-bold text-slate-800">{currentWorkerRecord.employee.fullName}</h3>
+                  <p className="text-xs text-slate-500">
+                    {currentWorkerRecord.shiftMaster ? currentWorkerRecord.shiftMaster.name : 'Pump Duty'}
+                  </p>
+                </div>
+                {getStatusBadge(currentWorkerRecord.status)}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-100">
+                <div className="p-3 bg-slate-50 rounded-xl">
+                  <span className="text-[11px] text-slate-500 block">Check-In Time</span>
+                  <span className="text-base font-mono font-bold text-slate-800">
+                    {new Date(currentWorkerRecord.checkInTime).toLocaleTimeString('en-IN', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      hour12: true
+                    })}
+                  </span>
+                </div>
+                <div className="p-3 bg-slate-50 rounded-xl">
+                  <span className="text-[11px] text-slate-500 block">Check-Out Time</span>
+                  <span className="text-base font-mono font-bold text-slate-800">
+                    {currentWorkerRecord.checkOutTime
+                      ? new Date(currentWorkerRecord.checkOutTime).toLocaleTimeString('en-IN', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          hour12: true
+                        })
+                      : 'Still On Duty'}
+                  </span>
+                </div>
+                <div className="p-3 bg-emerald-50/70 rounded-xl">
+                  <span className="text-[11px] text-[#16865B] block">Total Time Worked</span>
+                  <span className="text-base font-mono font-bold text-[#16865B]">
+                    {formatDuration(currentWorkerRecord.workingDurationMinutes)}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'daily' && isManagerOrAdmin && (
         <div className="space-y-4">
           {/* STATS TILES */}
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
@@ -1078,7 +1168,57 @@ export const AttendancePage: React.FC = () => {
       {/* ============================================================== */}
       {/* TAB 4: LEAVE MANAGEMENT */}
       {/* ============================================================== */}
-      {activeTab === 'leaves' && (
+      {activeTab === 'leaves' && !isManagerOrAdmin && (
+        <div className="space-y-3">
+          <div className="flex justify-end">
+            <button
+              onClick={() => setIsLeaveModalOpen(true)}
+              className="px-4 py-2.5 min-h-[44px] bg-[#193653] hover:bg-[#315B80] text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Ask for Leave</span>
+            </button>
+          </div>
+          {leaves.filter((l) => l.employeeId === user?.id).length === 0 ? (
+            <div className="bg-white p-6 rounded-2xl border border-slate-200">
+              <EmptyState
+                icon={FileText}
+                title="No Leave Requests"
+                description="Tap 'Ask for Leave' if you need a day off."
+              />
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {leaves
+                .filter((l) => l.employeeId === user?.id)
+                .map((leave) => (
+                  <div
+                    key={leave.id}
+                    className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-slate-800">{leave.leaveType} Leave</span>
+                      {leave.status === 'APPROVED' ? (
+                        <Badge variant="success">Approved</Badge>
+                      ) : leave.status === 'REJECTED' ? (
+                        <Badge variant="danger">Rejected</Badge>
+                      ) : (
+                        <Badge variant="warning">Waiting</Badge>
+                      )}
+                    </div>
+                    <div className="text-xs font-mono text-slate-600">
+                      {new Date(leave.startDate).toLocaleDateString('en-IN')} –{' '}
+                      {new Date(leave.endDate).toLocaleDateString('en-IN')} ({leave.totalDays} day)
+                    </div>
+                    <p className="text-xs text-slate-600">{leave.reason}</p>
+                  </div>
+                ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'leaves' && isManagerOrAdmin && (
         <div className="space-y-4">
           <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3 shadow-xs">
             <div className="flex items-center gap-3">
@@ -1287,57 +1427,69 @@ export const AttendancePage: React.FC = () => {
         </div>
       )}
 
+      {activeTab === 'employees' && isManagerOrAdmin && (
+        <Suspense
+          fallback={
+            <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-xs text-slate-500">
+              Loading staff list...
+            </div>
+          }
+        >
+          <EmployeesPage />
+        </Suspense>
+      )}
+
       {/* ============================================================== */}
       {/* MODAL: WORKER CLOCK IN */}
       {/* ============================================================== */}
       <Modal
         isOpen={isClockInModalOpen}
         onClose={() => setIsClockInModalOpen(false)}
-        title="Forecourt Worker Clock-In"
+        title="Check In for Duty"
       >
         <div className="space-y-4">
           <p className="text-xs text-slate-600">
-            Confirm your physical attendance on the forecourt. The system will record your exact login time, check your scheduled shift, and calculate any late arrival.
+            Select your shift and tap Check In to mark today’s attendance.
           </p>
 
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">Assigned Shift</label>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Your Shift</label>
             <select
               value={selectedShiftForClockIn}
               onChange={(e) => setSelectedShiftForClockIn(e.target.value)}
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-indigo-600"
+              className="w-full px-3 py-2.5 min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-800 focus:outline-[#193653]"
             >
               {shiftsList.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.name} ({s.startTime} - {s.endTime}, grace: {s.gracePeriodMinutes}m)
+                  {s.name} ({s.startTime} - {s.endTime})
                 </option>
               ))}
             </select>
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">Handover / Opening Remarks</label>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Note (Optional)</label>
             <input
               type="text"
-              placeholder="e.g. Reporting for morning shift on Dispenser 1 & 2"
+              placeholder="e.g. Pump 1 Morning Shift"
               value={clockRemarks}
               onChange={(e) => setClockRemarks(e.target.value)}
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-indigo-600"
+              className="w-full px-3 py-2.5 min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-800 focus:outline-[#193653]"
             />
           </div>
 
           <div className="flex justify-end gap-2 pt-2">
             <button
               onClick={() => setIsClockInModalOpen(false)}
-              className="px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-xs font-bold hover:bg-slate-50"
+              className="px-4 py-2.5 min-h-[44px] border border-slate-200 text-slate-600 rounded-xl text-xs font-bold hover:bg-slate-50"
             >
               Cancel
             </button>
             <button
               onClick={handleClockIn}
-              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm"
+              className="px-5 py-2.5 min-h-[44px] bg-[#16865B] hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm"
             >
-              Confirm Clock In
+              Check In Now
             </button>
           </div>
         </div>
@@ -1349,40 +1501,40 @@ export const AttendancePage: React.FC = () => {
       <Modal
         isOpen={isClockOutModalOpen}
         onClose={() => setIsClockOutModalOpen(false)}
-        title="Forecourt Worker Clock-Out"
+        title="Check Out (Finish Duty)"
       >
         <div className="space-y-4">
           <p className="text-xs text-slate-600">
-            Record your physical shift completion. Total working duration and overtime will be computed automatically.
+            Tap Check Out when you leave the pump.
           </p>
 
-          <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 text-[11px] font-semibold">
-            Important: Clocking out of attendance does NOT close your active financial shift session. Ensure pump meter closing readings and cash collections are submitted separately.
+          <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 text-xs font-semibold">
+            Remember: Also enter your end meter and cash count in "Meter & Sales".
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">Closing Remarks</label>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Note (Optional)</label>
             <input
               type="text"
-              placeholder="e.g. Forecourt clean, physical cash counted, handover complete"
+              placeholder="e.g. Duty finished"
               value={clockRemarks}
               onChange={(e) => setClockRemarks(e.target.value)}
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-indigo-600"
+              className="w-full px-3 py-2.5 min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-800 focus:outline-[#193653]"
             />
           </div>
 
           <div className="flex justify-end gap-2 pt-2">
             <button
               onClick={() => setIsClockOutModalOpen(false)}
-              className="px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-xs font-bold hover:bg-slate-50"
+              className="px-4 py-2.5 min-h-[44px] border border-slate-200 text-slate-600 rounded-xl text-xs font-bold hover:bg-slate-50"
             >
               Cancel
             </button>
             <button
               onClick={handleClockOut}
-              className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold shadow-sm"
+              className="px-5 py-2.5 min-h-[44px] bg-[#DC4545] hover:bg-rose-700 text-white rounded-xl text-xs font-bold shadow-sm"
             >
-              Confirm Clock Out
+              Check Out Now
             </button>
           </div>
         </div>
@@ -1613,7 +1765,7 @@ export const AttendancePage: React.FC = () => {
       <Modal
         isOpen={isLeaveModalOpen}
         onClose={() => setIsLeaveModalOpen(false)}
-        title="Apply Leave Request"
+        title="Ask for Leave (Holiday)"
       >
         <div className="space-y-4">
           {isManagerOrAdmin && (
@@ -1622,7 +1774,7 @@ export const AttendancePage: React.FC = () => {
               <select
                 value={leaveEmployeeId}
                 onChange={(e) => setLeaveEmployeeId(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800"
+                className="w-full px-3 py-2.5 min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-800"
               >
                 {employeesList.map((e) => (
                   <option key={e.id} value={e.id}>
@@ -1634,65 +1786,65 @@ export const AttendancePage: React.FC = () => {
           )}
 
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">Leave Category</label>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Leave Type</label>
             <select
               value={leaveType}
               onChange={(e) => setLeaveType(e.target.value as any)}
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800"
+              className="w-full px-3 py-2.5 min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-800"
             >
-              <option value="CASUAL">Casual Leave</option>
-              <option value="SICK">Sick Leave</option>
-              <option value="EARNED">Earned / Paid Leave</option>
+              <option value="CASUAL">Normal Leave</option>
+              <option value="SICK">Sick / Health Leave</option>
+              <option value="EARNED">Paid Leave</option>
               <option value="UNPAID">Unpaid Leave</option>
-              <option value="OTHER">Other Emergency Leave</option>
+              <option value="OTHER">Emergency Leave</option>
             </select>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Start Date</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">From Date</label>
               <input
                 type="date"
                 value={leaveStartDate}
                 onChange={(e) => setLeaveStartDate(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800"
+                className="w-full px-3 py-2.5 min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-800"
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">End Date</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">To Date</label>
               <input
                 type="date"
                 value={leaveEndDate}
                 onChange={(e) => setLeaveEndDate(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800"
+                className="w-full px-3 py-2.5 min-h-[44px] bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-800"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">Reason for Leave</label>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Reason for Leave *</label>
             <textarea
               required
               rows={3}
-              placeholder="Provide reason for absence..."
+              placeholder="Write why you need leave..."
               value={leaveReason}
               onChange={(e) => setLeaveReason(e.target.value)}
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800"
+              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-800"
             />
           </div>
 
           <div className="flex justify-end gap-2 pt-2">
             <button
               onClick={() => setIsLeaveModalOpen(false)}
-              className="px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-xs font-bold hover:bg-slate-50"
+              className="px-4 py-2.5 min-h-[44px] border border-slate-200 text-slate-600 rounded-xl text-xs font-bold hover:bg-slate-50"
             >
               Cancel
             </button>
             <button
               onClick={handleApplyLeave}
-              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-sm"
+              className="px-5 py-2.5 min-h-[44px] bg-[#193653] hover:bg-[#315B80] text-white rounded-xl text-xs font-bold shadow-sm"
             >
-              Submit Request
+              Send Leave Request
             </button>
           </div>
         </div>

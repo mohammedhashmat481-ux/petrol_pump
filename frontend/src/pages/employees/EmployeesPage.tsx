@@ -137,9 +137,9 @@ export const EmployeesPage: React.FC = () => {
       {/* HEADER */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
         <div>
-          <h1 className="text-xl font-bold text-slate-800">Staff & Employee Management</h1>
+          <h1 className="text-xl font-bold text-slate-800">Staff List & Roles</h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Administer staff profiles, Role-Based Access Control (Owner, Manager, Worker) & password credentials
+            Add or edit staff accounts, roles (Owner, Manager, Worker), and passwords
           </p>
         </div>
 
@@ -155,7 +155,7 @@ export const EmployeesPage: React.FC = () => {
             className="px-3.5 py-2 text-xs font-medium text-white bg-sky-600 rounded-lg hover:bg-sky-700 shadow-sm flex items-center gap-1.5 transition-colors"
           >
             <Plus className="w-4 h-4" />
-            <span>Add New Employee</span>
+            <span>Add Staff</span>
           </button>
         </div>
       </div>

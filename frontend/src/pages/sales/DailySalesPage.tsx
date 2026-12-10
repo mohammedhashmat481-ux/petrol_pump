@@ -455,8 +455,8 @@ export const DailySalesPage: React.FC = () => {
       {/* HEADER SECTION */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
         <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl font-bold text-slate-800">Daily Sales & Forecourt Shift Console</h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-xl font-bold text-slate-800">Daily Sales & Meter</h1>
             <Badge
               variant={
                 isClosed
@@ -470,14 +470,24 @@ export const DailySalesPage: React.FC = () => {
                   : 'warning'
               }
             >
-              {session.status}
+              {isScheduled
+                ? 'Not Started'
+                : isSubmitted
+                ? 'Sent to Manager'
+                : isApproved
+                ? 'Approved'
+                : isClosed
+                ? 'Closed'
+                : session.status === 'REJECTED'
+                ? 'Needs Fix'
+                : 'Shift Open'}
             </Badge>
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
-            Operator: <span className="font-semibold text-slate-700">{context.employee.fullName}</span> • Shift:{' '}
+            Worker: <span className="font-semibold text-slate-700">{context.employee.fullName}</span> • Shift:{' '}
             <span className="font-semibold text-slate-700">{session.shiftMaster?.name}</span> • Attendance:{' '}
             <span className="font-semibold text-emerald-600">
-              {context.attendanceStatus === 'PRESENT' ? 'Check-in Recorded' : 'Marked at Opening'}
+              {context.attendanceStatus === 'PRESENT' ? 'Checked In' : 'Marked on Start'}
             </span>
           </p>
         </div>
@@ -488,12 +498,12 @@ export const DailySalesPage: React.FC = () => {
             className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 shadow-xs"
           >
             <History className="w-4 h-4 text-slate-400" />
-            <span>Handover Logs</span>
+            <span>Past Shift Logs</span>
           </button>
           <button
             onClick={fetchWorkerContext}
             className="p-2 text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 shadow-xs"
-            title="Refresh shift context"
+            title="Refresh"
           >
             <RefreshCw className="w-4 h-4 text-slate-400" />
           </button>
@@ -800,10 +810,10 @@ export const DailySalesPage: React.FC = () => {
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <div>
                 <h2 className="text-sm font-bold text-slate-800">
-                  Forecourt Meter Readings & Dispensed Volume
+                  Pump Meter Readings
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Large numeric inputs for closing counters and calibration test measure returns
+                  Type the closing meter number shown on each pump machine
                 </p>
               </div>
 
@@ -812,9 +822,9 @@ export const DailySalesPage: React.FC = () => {
                   type="button"
                   onClick={handleSaveReadings}
                   disabled={submitting}
-                  className="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-xs font-semibold shadow-xs disabled:opacity-50"
+                  className="px-4 py-2 min-h-[42px] bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-xs font-semibold shadow-xs disabled:opacity-50"
                 >
-                  Save Readings
+                  Save Meter
                 </button>
               )}
             </div>
@@ -868,7 +878,7 @@ export const DailySalesPage: React.FC = () => {
 
                       <div className="text-right">
                         <span className="text-[10px] uppercase text-slate-400 font-semibold block">
-                          Opening Meter
+                          Start Meter
                         </span>
                         <span className="text-sm font-mono font-bold text-slate-700">
                           {opening.toFixed(3)} L
@@ -880,7 +890,7 @@ export const DailySalesPage: React.FC = () => {
                     <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                          Closing Meter (Liters) *
+                          End Meter (Litres) *
                         </label>
                         <input
                           type="number"
@@ -900,7 +910,7 @@ export const DailySalesPage: React.FC = () => {
 
                       <div>
                         <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                          Testing Liters (Return to Tank)
+                          Test Fuel (Litres)
                         </label>
                         <input
                           type="number"
@@ -934,7 +944,7 @@ export const DailySalesPage: React.FC = () => {
                             }
                             className="w-3.5 h-3.5 rounded text-sky-600"
                           />
-                          <span>Counter Rollover Approved (e.g. 99999 $\to$ 00000)</span>
+                          <span>Meter crossed 99999 → 00000 (Reset to 0)</span>
                         </label>
                       </div>
                     )}
@@ -942,19 +952,19 @@ export const DailySalesPage: React.FC = () => {
                     {/* Live Output Metrics */}
                     <div className="mt-4 pt-3 border-t border-slate-100 grid grid-cols-3 gap-2 text-center">
                       <div className="bg-slate-50 p-2 rounded-lg">
-                        <span className="text-[10px] text-slate-400 block font-medium">Difference</span>
+                        <span className="text-[10px] text-slate-400 block font-medium">Litres Run</span>
                         <span className="font-mono font-bold text-xs text-slate-800">
                           {diff.toFixed(3)} L
                         </span>
                       </div>
                       <div className="bg-slate-50 p-2 rounded-lg">
-                        <span className="text-[10px] text-slate-400 block font-medium">Net Litres</span>
+                        <span className="text-[10px] text-slate-400 block font-medium">Sold Litres</span>
                         <span className="font-mono font-bold text-xs text-emerald-700">
                           {netLitres.toFixed(3)} L
                         </span>
                       </div>
                       <div className="bg-sky-50/70 p-2 rounded-lg">
-                        <span className="text-[10px] text-sky-600 block font-medium">Gross Amount</span>
+                        <span className="text-[10px] text-sky-600 block font-medium">Total Money</span>
                         <span className="font-mono font-bold text-xs text-sky-900">
                           ₹{salesAmt.toFixed(2)}
                         </span>
@@ -974,14 +984,14 @@ export const DailySalesPage: React.FC = () => {
                 <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                   <div className="flex items-center gap-2">
                     <CreditCard className="w-4 h-4 text-sky-600" />
-                    <h3 className="text-sm font-bold text-slate-800">Payment Collection Drops</h3>
+                    <h3 className="text-sm font-bold text-slate-800">UPI, Card & Cash Given</h3>
                   </div>
 
                   {isStarted && (
                     <button
                       type="button"
                       onClick={() => setPaymentModalOpen(true)}
-                      className="px-2.5 py-1 text-xs font-semibold text-sky-600 bg-sky-50 hover:bg-sky-100 rounded-lg border border-sky-200 flex items-center gap-1"
+                      className="px-2.5 py-1.5 text-xs font-semibold text-sky-600 bg-sky-50 hover:bg-sky-100 rounded-lg border border-sky-200 flex items-center gap-1"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>Add Payment</span>
@@ -992,7 +1002,7 @@ export const DailySalesPage: React.FC = () => {
                 <div className="space-y-2.5 mt-3 max-h-56 overflow-y-auto">
                   {payments.length === 0 ? (
                     <div className="py-8 text-center text-xs text-slate-400">
-                      No payment drops logged yet. Click "+ Add Payment" above.
+                      No UPI or Card added yet. Click "+ Add Payment" above.
                     </div>
                   ) : (
                     payments.map((p) => (
@@ -1001,10 +1011,10 @@ export const DailySalesPage: React.FC = () => {
                         className="p-3 bg-slate-50 rounded-xl border border-slate-100 flex items-center justify-between text-xs"
                       >
                         <div>
-                          <span className="font-bold text-slate-800">{p.paymentMode}</span>
+                          <span className="font-bold text-slate-800">{p.paymentMode.replace('_', ' ')}</span>
                           {p.referenceNumber && (
                             <span className="text-slate-400 text-[11px] ml-2 font-mono">
-                              Ref: {p.referenceNumber}
+                              Slip: {p.referenceNumber}
                             </span>
                           )}
                           {p.notes && <p className="text-[10px] text-slate-500 mt-0.5">{p.notes}</p>}
@@ -1019,7 +1029,7 @@ export const DailySalesPage: React.FC = () => {
               </div>
 
               <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-                <span className="text-slate-500">Non-Cash (UPI / Cards / Fleet) Total:</span>
+                <span className="text-slate-500">Total UPI & Cards:</span>
                 <span className="font-mono font-bold text-sky-800 text-sm">
                   ₹{digitalTotal.toFixed(2)}
                 </span>
@@ -1032,17 +1042,17 @@ export const DailySalesPage: React.FC = () => {
                 <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                   <div className="flex items-center gap-2">
                     <Receipt className="w-4 h-4 text-amber-600" />
-                    <h3 className="text-sm font-bold text-slate-800">B2B Credit (Udhaar) Indents</h3>
+                    <h3 className="text-sm font-bold text-slate-800">Credit Sales (Udhaar)</h3>
                   </div>
 
                   {isStarted && (
                     <button
                       type="button"
                       onClick={() => setCreditModalOpen(true)}
-                      className="px-2.5 py-1 text-xs font-semibold text-amber-700 bg-amber-50 hover:bg-amber-100 rounded-lg border border-amber-200 flex items-center gap-1"
+                      className="px-2.5 py-1.5 text-xs font-semibold text-amber-700 bg-amber-50 hover:bg-amber-100 rounded-lg border border-amber-200 flex items-center gap-1"
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      <span>Issue Credit Slip</span>
+                      <span>Add Credit</span>
                     </button>
                   )}
                 </div>
@@ -1050,7 +1060,7 @@ export const DailySalesPage: React.FC = () => {
                 <div className="space-y-2.5 mt-3 max-h-56 overflow-y-auto">
                   {(session.creditSales || []).length === 0 ? (
                     <div className="py-8 text-center text-xs text-slate-400">
-                      No fleet credit sales recorded for this shift session.
+                      No credit (Udhaar) sales added in this shift.
                     </div>
                   ) : (
                     session.creditSales?.map((c) => (
@@ -1061,8 +1071,8 @@ export const DailySalesPage: React.FC = () => {
                         <div>
                           <span className="font-bold text-slate-800">{c.customer?.companyName}</span>
                           <div className="text-[10px] text-slate-500 flex items-center gap-2 mt-0.5 font-mono">
-                            <span>Veh: {c.vehicle?.vehicleNumber || 'Unspecified'}</span>
-                            <span>Slip: {c.billNumber}</span>
+                            <span>Vehicle: {c.vehicle?.vehicleNumber || 'None'}</span>
+                            <span>Bill: {c.billNumber}</span>
                             <span>{Number(c.liters).toFixed(3)}L</span>
                           </div>
                         </div>
@@ -1076,7 +1086,7 @@ export const DailySalesPage: React.FC = () => {
               </div>
 
               <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-                <span className="text-slate-500">Credit Slips Total:</span>
+                <span className="text-slate-500">Total Credit (Udhaar):</span>
                 <span className="font-mono font-bold text-amber-800 text-sm">
                   ₹{creditTotal.toFixed(2)}
                 </span>
@@ -1090,10 +1100,10 @@ export const DailySalesPage: React.FC = () => {
               <div>
                 <h3 className="text-base font-bold text-white flex items-center gap-2">
                   <IndianRupee className="w-5 h-5 text-emerald-400" />
-                  <span>Shift Financial Reconciliation & Cash Drawer Settlement</span>
+                  <span>Cash Counting & Close Shift</span>
                 </h3>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Reconciles gross fuel revenue against recorded digital drops, credit slips, and petty expenses
+                  Total fuel sale minus UPI/cards, credit and expenses = Cash you should have
                 </p>
               </div>
 
@@ -1104,7 +1114,7 @@ export const DailySalesPage: React.FC = () => {
                   className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 rounded-lg text-xs font-semibold flex items-center gap-1.5"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>Log Shift Expense</span>
+                  <span>Add Expense</span>
                 </button>
               )}
             </div>
@@ -1113,7 +1123,7 @@ export const DailySalesPage: React.FC = () => {
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               <div className="bg-slate-800/80 p-4 rounded-xl border border-slate-700/80">
                 <span className="text-[10px] text-slate-400 uppercase font-semibold block">
-                  Gross Fuel Revenue
+                  Total Fuel Sale
                 </span>
                 <div className="text-xl font-bold font-mono text-white mt-1">
                   ₹{totalGrossFuelRevenue.toFixed(2)}
@@ -1122,7 +1132,7 @@ export const DailySalesPage: React.FC = () => {
 
               <div className="bg-slate-800/80 p-4 rounded-xl border border-slate-700/80">
                 <span className="text-[10px] text-slate-400 uppercase font-semibold block">
-                  Digital Drops (UPI/Cards)
+                  Minus UPI & Cards
                 </span>
                 <div className="text-xl font-bold font-mono text-sky-400 mt-1">
                   - ₹{digitalTotal.toFixed(2)}
@@ -1131,7 +1141,7 @@ export const DailySalesPage: React.FC = () => {
 
               <div className="bg-slate-800/80 p-4 rounded-xl border border-slate-700/80">
                 <span className="text-[10px] text-slate-400 uppercase font-semibold block">
-                  Credit Indents & Expenses
+                  Minus Credit & Expense
                 </span>
                 <div className="text-xl font-bold font-mono text-amber-400 mt-1">
                   - ₹{(creditTotal + expenseTotal).toFixed(2)}
@@ -1140,7 +1150,7 @@ export const DailySalesPage: React.FC = () => {
 
               <div className="bg-emerald-950/60 p-4 rounded-xl border border-emerald-500/30">
                 <span className="text-[10px] text-emerald-300 uppercase font-semibold block">
-                  Expected Cash In Drawer
+                  Cash You Should Have
                 </span>
                 <div className="text-2xl font-black font-mono text-emerald-400 mt-1">
                   ₹{cashExpected.toFixed(2)}
@@ -1171,7 +1181,7 @@ export const DailySalesPage: React.FC = () => {
             {isStarted ? (
               <form onSubmit={handleSubmitShift} className="pt-4 border-t border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <span className="text-xs text-slate-400">
-                  Total notes, coins, and nozzle meter readings will be submitted to the Manager for Verification and Approval.
+                  All meter readings and counted cash notes/coins will be sent to your Manager.
                 </span>
                 <button
                   type="submit"
@@ -1179,19 +1189,19 @@ export const DailySalesPage: React.FC = () => {
                   className="px-6 py-3 bg-emerald-500 hover:bg-emerald-600 text-slate-900 font-bold text-xs rounded-xl shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2 transition-all disabled:opacity-50 self-end"
                 >
                   <Send className="w-4 h-4" />
-                  <span>Submit Shift with Cash Denomination Count</span>
+                  <span>Send Shift to Manager</span>
                 </button>
               </form>
             ) : (
               <div className="pt-4 border-t border-slate-700 flex items-center justify-between text-xs">
                 <div>
-                  <span className="text-slate-400">Actual Cash Counted:</span>{' '}
+                  <span className="text-slate-400">Cash You Counted:</span>{' '}
                   <span className="font-mono font-bold text-white text-base ml-1">
                     ₹{Number(session.settlement?.cashCollected || cashRecon?.actualPhysicalCash || 0).toFixed(2)}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-400">Settled Variance:</span>{' '}
+                  <span className="text-slate-400">Difference:</span>{' '}
                   <span
                     className={`font-mono font-bold text-base ml-1 ${
                       Number(session.settlement?.varianceAmount || cashRecon?.varianceAmount || 0) >= 0
@@ -1216,25 +1226,25 @@ export const DailySalesPage: React.FC = () => {
       <Modal
         isOpen={paymentModalOpen}
         onClose={() => setPaymentModalOpen(false)}
-        title="Record Payment Drop"
-        subtitle="Log mid-shift digital payments or cashier drop box deposits"
+        title="Add UPI / Card Payment"
+        subtitle="Enter PhonePe, GPay, Card, or Cash given to Manager"
       >
         <form onSubmit={handleAddPayment} className="space-y-4">
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Payment Method *
+              Payment Type *
             </label>
             <select
               value={payMode}
               onChange={(e) => setPayMode(e.target.value as PaymentMode)}
-              className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-800"
+              className="w-full px-3 py-2.5 min-h-[44px] bg-white border border-slate-300 rounded-lg text-sm text-slate-800"
             >
-              <option value="UPI">UPI / QR Code Scan</option>
-              <option value="DEBIT_CARD">Debit Card POS Swipe</option>
-              <option value="CREDIT_CARD">Credit Card POS Swipe</option>
-              <option value="FLEET_CARD">Fleet Card / HPCL/IOCL Card</option>
-              <option value="CASH">Cash Drop to Main Safe</option>
-              <option value="OTHER">Other Configured Channel</option>
+              <option value="UPI">UPI (PhonePe / GPay / Paytm)</option>
+              <option value="DEBIT_CARD">Debit Card</option>
+              <option value="CREDIT_CARD">Credit Card</option>
+              <option value="FLEET_CARD">Fleet Card</option>
+              <option value="CASH">Cash Given to Manager</option>
+              <option value="OTHER">Other</option>
             </select>
           </div>
 
@@ -1244,25 +1254,26 @@ export const DailySalesPage: React.FC = () => {
             </label>
             <input
               type="number"
+              inputMode="decimal"
               step="0.01"
               required
               value={payAmount}
               onChange={(e) => setPayAmount(e.target.value)}
-              placeholder="e.g. 1500.00"
-              className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold"
+              placeholder="e.g. 1500"
+              className="w-full px-3 py-2.5 min-h-[44px] bg-white border border-slate-300 rounded-lg text-base font-mono font-bold"
             />
           </div>
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Transaction / UTR / Batch Reference
+              Slip / UPI Number (Optional)
             </label>
             <input
               type="text"
               value={payRef}
               onChange={(e) => setPayRef(e.target.value)}
-              placeholder="e.g. UPI/2026/89123019 or Slip 4021"
-              className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono"
+              placeholder="e.g. Slip 4021"
+              className="w-full px-3 py-2.5 min-h-[44px] bg-white border border-slate-300 rounded-lg text-sm font-mono"
             />
           </div>
 
@@ -1270,16 +1281,16 @@ export const DailySalesPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setPaymentModalOpen(false)}
-              className="px-3.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-lg"
+              className="px-4 py-2.5 min-h-[44px] text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-lg"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="px-4 py-2 text-xs font-medium text-white bg-sky-600 hover:bg-sky-700 rounded-lg shadow-sm"
+              className="px-5 py-2.5 min-h-[44px] text-xs font-semibold text-white bg-[#193653] hover:bg-[#315B80] rounded-lg shadow-sm"
             >
-              {submitting ? 'Recording...' : 'Add Payment Drop'}
+              {submitting ? 'Saving...' : 'Save Payment'}
             </button>
           </div>
         </form>
@@ -1289,13 +1300,13 @@ export const DailySalesPage: React.FC = () => {
       <Modal
         isOpen={creditModalOpen}
         onClose={() => setCreditModalOpen(false)}
-        title="Issue Credit Fuel Indent"
-        subtitle="Dispense fuel to authorized B2B fleet account with slip reference"
+        title="Add Credit Sale (Udhaar)"
+        subtitle="Give fuel on credit to a saved customer"
       >
         <form onSubmit={handleAddCreditSale} className="space-y-4">
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Credit Customer Account *
+              Customer Name *
             </label>
             <select
               value={selectedCustomerId}
@@ -1306,11 +1317,11 @@ export const DailySalesPage: React.FC = () => {
                   setSelectedVehicleId(cust.vehicles[0].id);
                 }
               }}
-              className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-800"
+              className="w-full px-3 py-2.5 min-h-[44px] bg-white border border-slate-300 rounded-lg text-sm text-slate-800"
             >
               {creditCustomers.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.companyName} (Balance: ₹{Number(c.currentBalance).toFixed(0)} / Limit: ₹{Number(c.creditLimit).toFixed(0)})
+                  {c.companyName} (Due: ₹{Number(c.currentBalance).toFixed(0)} / Limit: ₹{Number(c.creditLimit).toFixed(0)})
                 </option>
               ))}
             </select>
@@ -1319,14 +1330,14 @@ export const DailySalesPage: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Fleet Vehicle Registration
+                Vehicle Number
               </label>
               <select
                 value={selectedVehicleId}
                 onChange={(e) => setSelectedVehicleId(e.target.value)}
-                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono"
+                className="w-full px-3 py-2.5 min-h-[44px] bg-white border border-slate-300 rounded-lg text-sm font-mono"
               >
-                <option value="">-- General Account Fleet --</option>
+                <option value="">-- Any Vehicle --</option>
                 {creditCustomers
                   .find((c) => c.id === selectedCustomerId)
                   ?.vehicles?.map((v) => (
@@ -1339,16 +1350,16 @@ export const DailySalesPage: React.FC = () => {
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Dispensing Nozzle *
+                Pump Nozzle *
               </label>
               <select
                 value={creditNozzleId}
                 onChange={(e) => setCreditNozzleId(e.target.value)}
-                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs text-slate-800"
+                className="w-full px-3 py-2.5 min-h-[44px] bg-white border border-slate-300 rounded-lg text-sm text-slate-800"
               >
                 {context.assignedNozzles.map((n) => (
                   <option key={n.nozzleId} value={n.nozzleId}>
-                    {n.nozzleNumber} ({n.fuelCode} @ ₹{n.fuelPrice.toFixed(2)})
+                    {n.nozzleNumber} ({n.fuelName} ₹{n.fuelPrice.toFixed(2)})
                   </option>
                 ))}
               </select>
@@ -1358,29 +1369,30 @@ export const DailySalesPage: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Quantity (Liters) *
+                Fuel Litres *
               </label>
               <input
                 type="number"
+                inputMode="decimal"
                 step="0.001"
                 required
                 value={creditLiters}
                 onChange={(e) => setCreditLiters(e.target.value)}
-                placeholder="e.g. 50.000"
-                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold"
+                placeholder="e.g. 50"
+                className="w-full px-3 py-2.5 min-h-[44px] bg-white border border-slate-300 rounded-lg text-base font-mono font-bold"
               />
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Physical Bill / Indent No. *
+                Bill / Slip Number *
               </label>
               <input
                 type="text"
                 required
                 value={creditBillNumber}
                 onChange={(e) => setCreditBillNumber(e.target.value)}
-                placeholder="e.g. IND-9821"
-                className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold"
+                placeholder="e.g. 1024"
+                className="w-full px-3 py-2.5 min-h-[44px] bg-white border border-slate-300 rounded-lg text-base font-mono font-bold"
               />
             </div>
           </div>
@@ -1389,16 +1401,16 @@ export const DailySalesPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setCreditModalOpen(false)}
-              className="px-3.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-lg"
+              className="px-4 py-2.5 min-h-[44px] text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-lg"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="px-4 py-2 text-xs font-medium text-white bg-amber-600 hover:bg-amber-700 rounded-lg shadow-sm"
+              className="px-5 py-2.5 min-h-[44px] text-xs font-semibold text-white bg-amber-600 hover:bg-amber-700 rounded-lg shadow-sm"
             >
-              {submitting ? 'Recording...' : 'Authorize Indent'}
+              {submitting ? 'Saving...' : 'Save Credit'}
             </button>
           </div>
         </form>
@@ -1408,25 +1420,25 @@ export const DailySalesPage: React.FC = () => {
       <Modal
         isOpen={expenseModalOpen}
         onClose={() => setExpenseModalOpen(false)}
-        title="Record Forecourt Expense"
-        subtitle="Deduct cash from shift drawer for petty expenses or maintenance"
+        title="Add Shift Expense"
+        subtitle="Money spent from cash drawer during shift"
       >
         <form onSubmit={handleAddExpense} className="space-y-4">
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Expense Category *
+              What was it for? *
             </label>
             <select
               value={expCategory}
               onChange={(e) => setExpCategory(e.target.value)}
-              className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs"
+              className="w-full px-3 py-2.5 min-h-[44px] bg-white border border-slate-300 rounded-lg text-sm"
             >
-              <option value="TEA_SNACKS">Tea & Staff Refreshments</option>
-              <option value="GENERATOR_DIESEL">Generator Diesel Self-Consumption</option>
-              <option value="STATIONERY">Stationery & Printer Paper Rolls</option>
-              <option value="MAINTENANCE">Forecourt Minor Repairs & Cleaning</option>
-              <option value="EMPLOYEE_EXPENSE">Staff Advance / Conveyance</option>
-              <option value="OFFICE_EXPENSE">Office Supplies</option>
+              <option value="TEA_SNACKS">Tea & Snacks</option>
+              <option value="GENERATOR_DIESEL">Generator Fuel</option>
+              <option value="STATIONERY">Paper Rolls / Pen</option>
+              <option value="MAINTENANCE">Cleaning & Small Repair</option>
+              <option value="EMPLOYEE_EXPENSE">Staff Advance / Travel</option>
+              <option value="OFFICE_EXPENSE">Office Expense</option>
             </select>
           </div>
 
@@ -1436,26 +1448,27 @@ export const DailySalesPage: React.FC = () => {
             </label>
             <input
               type="number"
+              inputMode="decimal"
               step="0.01"
               required
               value={expAmount}
               onChange={(e) => setExpAmount(e.target.value)}
-              placeholder="e.g. 150.00"
-              className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold"
+              placeholder="e.g. 150"
+              className="w-full px-3 py-2.5 min-h-[44px] bg-white border border-slate-300 rounded-lg text-base font-mono font-bold"
             />
           </div>
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Description / Voucher Details *
+              Write Details *
             </label>
             <input
               type="text"
               required
               value={expDesc}
               onChange={(e) => setExpDesc(e.target.value)}
-              placeholder="e.g. Thermal paper roll box for POS card swipe machines"
-              className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs"
+              placeholder="e.g. Tea for staff or paper roll"
+              className="w-full px-3 py-2.5 min-h-[44px] bg-white border border-slate-300 rounded-lg text-sm"
             />
           </div>
 
@@ -1463,16 +1476,16 @@ export const DailySalesPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setExpenseModalOpen(false)}
-              className="px-3.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-lg"
+              className="px-4 py-2.5 min-h-[44px] text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-lg"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="px-4 py-2 text-xs font-medium text-white bg-sky-600 hover:bg-sky-700 rounded-lg shadow-sm"
+              className="px-5 py-2.5 min-h-[44px] text-xs font-semibold text-white bg-[#193653] hover:bg-[#315B80] rounded-lg shadow-sm"
             >
-              {submitting ? 'Saving...' : 'Record Expense'}
+              {submitting ? 'Saving...' : 'Save Expense'}
             </button>
           </div>
         </form>
